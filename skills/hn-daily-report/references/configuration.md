@@ -6,7 +6,7 @@
 
 1. `--config <path>` 命令行参数
 2. 环境变量 `HN_DAILY_CONFIG`
-3. `~/.config/hn-daily-report/config.toml`（推荐，便于版本升级技能时不丢配置）
+3. `$XDG_CONFIG_HOME/hn-daily-report/config.toml`（默认 `~/.config/hn-daily-report/config.toml`，推荐，便于版本升级技能时不丢配置）
 4. `<skill 目录>/config.toml`
 5. 内置默认值（见 `scripts/common.py::DEFAULT_CONFIG`）
 

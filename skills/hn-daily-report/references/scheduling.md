@@ -84,6 +84,6 @@ python3 /path/to/scripts/pipeline.py --emit-media-line
 
 ```toml
 [archive]
-dir = "~/notes/raw/hn-daily"
+dir = "~/archive/hn-daily"
 post_hook = "my-notify-script --image \"$HN_DAILY_PNG\" --html \"$HN_DAILY_HTML\""
 ```

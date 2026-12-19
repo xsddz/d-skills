@@ -3,7 +3,7 @@
 # 复制到以下任一位置后按需修改（按优先级从高到低查找）：
 #   1. --config <path>
 #   2. 环境变量 HN_DAILY_CONFIG
-#   3. ~/.config/hn-daily-report/config.toml
+#   3. $XDG_CONFIG_HOME/hn-daily-report/config.toml（默认 ~/.config/hn-daily-report/config.toml）
 #   4. <skill 目录>/config.toml
 # 未出现的键使用内置默认值，所以只需写想覆盖的部分。
 

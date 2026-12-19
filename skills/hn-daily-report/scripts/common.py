@@ -27,7 +27,8 @@ except ModuleNotFoundError:  # pragma: no cover
 
 SKILL_DIR = Path(__file__).resolve().parent.parent
 TEMPLATES_DIR = SKILL_DIR / "templates"
-USER_CONFIG_PATH = Path("~/.config/hn-daily-report/config.toml").expanduser()
+_XDG_CONFIG = Path(os.environ.get("XDG_CONFIG_HOME", "~/.config")).expanduser()
+USER_CONFIG_PATH = _XDG_CONFIG / "hn-daily-report" / "config.toml"
 LOCAL_CONFIG_PATH = SKILL_DIR / "config.toml"
 CONFIG_ENV = "HN_DAILY_CONFIG"
 OUTPUT_ENV = "HN_DAILY_OUTPUT"

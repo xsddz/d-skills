@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""Initialize a brand-new children-stories library directory.
+
+Refuses to run if any formal state file (library.json, sources.json,
+manifest.json, queue.json) already exists, so it can never overwrite or reset
+an existing library.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+PROFILES = {
+    "prenatal": {
+        "label": "胎教 / 孕期朗读",
+        "word_count_range": [800, 1800],
+        "reading_minutes": [3, 8],
+        "parent_note_heading": "给爸爸妈妈的小批注",
+    },
+    "toddler": {
+        "label": "0–3 岁低幼启蒙",
+        "word_count_range": [400, 900],
+        "reading_minutes": [2, 5],
+        "parent_note_heading": "给爸爸妈妈的小批注",
+    },
+    "preschool": {
+        "label": "3–6 岁睡前 / 亲子共读",
+        "word_count_range": [1000, 2200],
+        "reading_minutes": [5, 10],
+        "parent_note_heading": "给大人的朗读小批注",
+    },
+    "early-reader": {
+        "label": "6–10 岁共读 / 自主阅读",
+        "word_count_range": [1500, 3500],
+        "reading_minutes": [8, 15],
+        "parent_note_heading": "共读与延伸提问",
+    },
+}
+
+
+def utc_now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def write_json(path: Path, data: object) -> None:
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Bootstrap a new children-stories library directory.")
+    parser.add_argument("--library-dir", required=True, help="target directory to create")
+    parser.add_argument("--profile", choices=sorted(PROFILES), default="preschool", help="default audience profile")
+    parser.add_argument("--name", help="human-readable library title")
+    parser.add_argument("--target-language", default="zh", help="target adaptation language (default: zh)")
+    args = parser.parse_args()
+
+    base = Path(args.library_dir).expanduser().resolve()
+    protected = [base / name for name in ("library.json", "sources.json", "manifest.json", "queue.json")]
+    existing = [p.name for p in protected if p.exists()]
+    if existing:
+        print(
+            json.dumps({"error": f"refusing to overwrite existing library files in {base}: {existing}"}, ensure_ascii=False),
+            file=sys.stderr,
+        )
+        return 1
+
+    preset = PROFILES[args.profile]
+    now = utc_now()
+    base.mkdir(parents=True, exist_ok=True)
+    (base / "raw").mkdir(exist_ok=True)
+    (base / "adapted").mkdir(exist_ok=True)
+
+    library_meta = {
+        "version": 1,
+        "name": args.name or f"儿童故事库（{preset['label']}）",
+        "audience_profile": args.profile,
+        "target_language": args.target_language,
+        "word_count_range": preset["word_count_range"],
+        "reading_minutes": preset["reading_minutes"],
+        "parent_note_heading": preset["parent_note_heading"],
+        "created_at": now,
+    }
+    write_json(base / "library.json", library_meta)
+    write_json(base / "sources.json", {"version": 1, "sources": []})
+    write_json(base / "manifest.json", {})
+    write_json(base / "queue.json", {"updated_at": now, "items": []})
+
+    readme = base / "README.md"
+    if not readme.exists():
+        readme.write_text(
+            f"# {library_meta['name']}\n\n"
+            f"- 目标受众档位：`{args.profile}`（{preset['label']}）\n"
+            f"- 目标语言：`{args.target_language}`\n"
+            "- 下一步：先核验至少一个公版或开放授权来源版本，填入 `sources.json`（参考 `sources.example.json`），再运行 `validate_library.py`。\n",
+            encoding="utf-8",
+        )
+
+    print(json.dumps({
+        "status": "initialized",
+        "library_dir": str(base),
+        "audience_profile": args.profile,
+        "next_step": "Add at least one verified_source entry to sources.json before running validate_library.py",
+    }, ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

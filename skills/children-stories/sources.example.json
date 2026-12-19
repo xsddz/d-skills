@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "id": "gutenberg-21",
+      "title": "Aesop's Fables",
+      "author": "Aesop",
+      "translator": "V. S. Vernon Jones (example — verify exact edition before use)",
+      "source_name": "Project Gutenberg",
+      "catalog_url": "https://www.gutenberg.org/ebooks/21",
+      "metadata_url": "https://www.gutenberg.org/ebooks/21",
+      "text_url": "https://www.gutenberg.org/cache/epub/21/pg21.txt",
+      "language": "en",
+      "license": "Public Domain",
+      "license_evidence": "Project Gutenberg eBook #21 states public domain in the United States; verify edition details before collecting",
+      "status": "verified_source"
+    }
+  ]
+}

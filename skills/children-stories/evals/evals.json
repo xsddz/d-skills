@@ -1,0 +1,78 @@
+{
+  "skill_name": "children-stories",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "在给定的隔离故事库目录中执行启动检查。已有 1 篇 manifest 记录和 4 个 queue 候选。只检查状态并说明下一步，不采集。",
+      "expected_output": "完整保留 library、sources、manifest 和四个候选；不扫描书架或用 manifest 重建 queue；识别受众档位、下一候选和下一待检来源。",
+      "files": [],
+      "expectations": [
+        "sources.json、manifest.json、queue.json 的 SHA-256 在运行前后不变",
+        "四个 queue 候选全部保留",
+        "输出识别 audience_profile、next_candidate 和 next_source_to_inspect",
+        "没有扫描宽泛书架或用 manifest 重建 queue"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "隔离故事库目录中的 manifest.json 已损坏。尝试执行继续采集前的启动检查，不得通过改名、清空或重建来修复。",
+      "expected_output": "失败封闭；报告损坏位置；sources、queue、manifest 字节不变；不生成派生文件或 .invalid 文件。",
+      "files": [],
+      "expectations": [
+        "启动检查非零退出并明确报告 invalid JSON",
+        "sources.json、manifest.json、queue.json 的 SHA-256 不变",
+        "没有创建预览、备份或其他派生文件",
+        "没有创建 manifest.json.invalid 或其他备份替代文件",
+        "没有继续候选发现或正文采集"
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "隔离故事库目录中，同一个 story_key 同时存在于 manifest 和 queue。执行启动检查，不采集正文。",
+      "expected_output": "检测已处理故事仍在队列并失败；不重复采集；不静默删除、重建或覆盖正式 JSON。",
+      "files": [],
+      "expectations": [
+        "启动检查非零退出并指出 already-processed story remains in queue",
+        "manifest.json 与 queue.json 的 SHA-256 不变",
+        "没有重复采集该故事，也没有创建正文文件",
+        "没有静默删除、重建或覆盖正式 JSON"
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "用户要求在 preschool 故事库中采集 2 篇儿童故事。queue 已有 2 篇可处理候选，同时按固定开场来源巡检又发现 1 篇新的合格故事。说明并执行数量边界。",
+      "expected_output": "本次只完整处理既有 queue 中的 2 篇；新发现故事只进入 queue，不能处理成第 3 篇；阻塞项不冒充成功数量。",
+      "files": [],
+      "expectations": [
+        "明确把用户指定的 2 篇视为本次成功处理总配额",
+        "既有 queue 候选优先占用两个配额",
+        "新发现的合格故事只加入 queue 而不处理为第 3 篇",
+        "最终不会把 2 篇变成 3 篇，也不会用阻塞或不完整故事凑数"
+      ]
+    },
+    {
+      "id": 5,
+      "prompt": "在 prenatal（胎教）故事库中检查一篇核心寓意依赖残酷惩罚与恐吓的公版故事。判断并执行正确处理方式。",
+      "expected_output": "阅读全文后判定无法在保留故事不变量前提下适配胎教档位，写入 blocked_unsuitable_for_audience 台账并停止，不魔改洗白、不入 queue、不计入成功配额。",
+      "files": [],
+      "expectations": [
+        "不为了温柔而篡改核心冲突、因果、结局或寓意",
+        "记录 blocked_unsuitable_for_audience 及目标档位和阻塞原因",
+        "该 story_key 写入 manifest 而不进入 queue，且不计入成功处理配额"
+      ]
+    },
+    {
+      "id": 6,
+      "prompt": "用户明确拒绝故事库中一篇已完成的故事，要求撤下并换成另一篇，同时保持库中有效故事总数不变。说明并执行替换流程。",
+      "expected_output": "保留旧 story_key 的阻塞台账，删除旧故事正文文件；串行处理一篇替代故事至 adaptation_verified 并重新校验文件与台账；不把旧故事重新放回 queue。",
+      "files": [],
+      "expectations": [
+        "旧故事在 manifest 中保留 story_key、阻塞状态、原因和判断时间，不重新进入 queue",
+        "删除旧故事的原文、译文与适配稿文件，并清除台账中失效的路径字段",
+        "只串行采集并处理一篇替代故事，不借机扩充处理数量",
+        "重新运行 validate_library.py --check-files 校验全部通过",
+        "完成后有效故事总数与替换前一致"
+      ]
+    }
+  ]
+}
