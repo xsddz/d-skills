@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{REPORT_TITLE}} · {{REPORT_DATE}}</title>
+    <style>
+        :root {
+            --paper: #faf6ec;
+            --paper-edge: #f0ead8;
+            --ink: #1a1814;
+            --ink-soft: #4a463e;
+            --ink-faint: #847f73;
+            --rule: #2a2620;
+            --accent: #8b2718;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            margin: 0;
+            padding: 0;
+            background: #e8e1d0;
+            font-family: 'Georgia', 'Source Serif Pro', 'Noto Serif SC', '宋体', serif;
+            color: var(--ink);
+            line-height: 1.6;
+        }
+
+        .paper {
+            max-width: 1200px;
+            margin: 24px auto;
+            padding: 48px 56px 80px;
+            background: var(--paper);
+            background-image:
+                radial-gradient(ellipse at top left, rgba(139, 39, 24, 0.02), transparent 50%),
+                radial-gradient(ellipse at bottom right, rgba(0, 0, 0, 0.015), transparent 40%);
+            box-shadow: 0 2px 8px rgba(0,0,0,0.08), 0 0 0 1px var(--paper-edge);
+        }
+
+        /* Masthead */
+        .masthead {
+            text-align: center;
+            border-top: 4px double var(--rule);
+            border-bottom: 1px solid var(--rule);
+            padding: 24px 0 16px;
+            margin-bottom: 32px;
+        }
+        .masthead-meta-top {
+            display: flex;
+            justify-content: space-between;
+            font-family: 'Georgia', serif;
+            font-size: 13px;
+            color: var(--ink-soft);
+            letter-spacing: 0.02em;
+            margin-bottom: 16px;
+            border-bottom: 1px solid var(--paper-edge);
+            padding-bottom: 12px;
+        }
+        .title-banner {
+            font-family: 'Playfair Display', 'Times New Roman', serif;
+            font-size: 72px;
+            font-weight: 900;
+            letter-spacing: -0.02em;
+            line-height: 1;
+            margin: 0;
+            font-variant: small-caps;
+        }
+        .lunar-tag {
+            font-family: 'Noto Serif SC', '宋体', serif;
+            font-style: italic;
+            font-size: 15px;
+            color: var(--ink-soft);
+            margin: 12px 0 0;
+            letter-spacing: 0.06em;
+        }
+        .masthead-meta-bottom {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 6px;
+            font-size: 13px;
+            color: var(--ink-soft);
+            margin-top: 16px;
+            font-variant: small-caps;
+            letter-spacing: 0.08em;
+        }
+        .masthead-meta-bottom .row {
+            display: flex;
+            gap: 16px;
+        }
+        .masthead-meta-bottom .row .sep {
+            color: var(--paper-edge);
+        }
+        .masthead-meta-bottom .topics-inline {
+            font-style: italic;
+            font-variant: normal;
+            letter-spacing: 0.04em;
+            color: var(--ink-soft);
+        }
+
+        /* Cards */
+        .container {
+            display: flex;
+            flex-direction: column;
+            gap: 0;
+        }
+        .card {
+            border-bottom: 1px solid var(--paper-edge);
+            padding: 28px 0;
+        }
+        .card:last-child { border-bottom: none; }
+
+        .rank {
+            display: block;
+            font-family: 'Georgia', serif;
+            font-style: italic;
+            color: var(--ink-faint);
+            font-size: 13px;
+            letter-spacing: 0.08em;
+            margin-bottom: 8px;
+            font-weight: normal;
+        }
+
+        .title-en {
+            display: block;
+            font-family: 'Playfair Display', 'Times New Roman', serif;
+            font-weight: 800;
+            margin: 0 0 8px;
+            line-height: 1.15;
+            color: var(--ink);
+        }
+        .title-zh {
+            font-family: 'Noto Serif SC', '宋体', serif;
+            font-weight: 600;
+            margin: 0 0 12px;
+            line-height: 1.3;
+            color: var(--ink-soft);
+        }
+
+        /* Tier sizes */
+        .tier-headline .title-en { font-size: 48px; }
+        .tier-headline .title-zh { font-size: 28px; }
+        .tier-headline {
+            border-bottom: 2px solid var(--rule);
+            padding: 16px 0 36px;
+            margin-bottom: 8px;
+        }
+        .tier-headline .summary { font-size: 18px; }
+
+        .tier-lead .title-en { font-size: 32px; }
+        .tier-lead .title-zh { font-size: 20px; }
+
+        .tier-standard .title-en { font-size: 22px; }
+        .tier-standard .title-zh { font-size: 16px; }
+
+        .meta {
+            font-family: 'Georgia', serif;
+            font-style: italic;
+            font-size: 13px;
+            color: var(--ink-faint);
+            margin: 0 0 14px;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 16px;
+        }
+        .score { color: var(--accent); font-weight: 700; font-style: normal; }
+
+        .summary {
+            font-family: 'Noto Serif SC', '宋体', 'Georgia', serif;
+            font-size: 16px;
+            line-height: 1.75;
+            color: var(--ink);
+            margin: 0 0 16px;
+            text-align: left;
+            background: transparent;
+            border-left: none;
+            padding: 0;
+        }
+
+        .comments {
+            background: rgba(139, 39, 24, 0.025);
+            border-left: 3px solid var(--accent);
+            padding: 14px 18px;
+            margin: 0 0 16px;
+            border-radius: 0;
+        }
+        .comments h3 {
+            font-family: 'Georgia', serif;
+            font-style: italic;
+            font-size: 13px;
+            color: var(--accent);
+            margin: 0 0 8px;
+            letter-spacing: 0.05em;
+            font-variant: small-caps;
+            font-weight: normal;
+        }
+        .comments ul {
+            list-style: none;
+            margin: 0;
+            padding-left: 20px;
+            font-size: 14px;
+            line-height: 1.6;
+            color: var(--ink-soft);
+        }
+        .comments li {
+            position: relative;
+            padding-left: 18px;
+            margin-bottom: 4px;
+            line-height: 1.6;
+        }
+        .comments li:last-child { margin-bottom: 0; }
+        .comments li:before {
+            content: "▸";
+            position: absolute;
+            left: 0;
+            color: var(--accent);
+        }
+
+        .links {
+            display: flex;
+            gap: 12px;
+            margin-top: 12px;
+        }
+        .link-btn {
+            font-family: 'Georgia', serif;
+            font-size: 13px;
+            padding: 6px 14px;
+            background: transparent;
+            border: 1px solid var(--ink-soft);
+            color: var(--ink-soft);
+            text-decoration: none;
+            letter-spacing: 0.04em;
+            transition: all 0.15s;
+            border-radius: 0;
+            font-weight: normal;
+        }
+        .link-btn:hover {
+            background: var(--ink);
+            color: var(--paper);
+            border-color: var(--ink);
+        }
+
+        /* Footer */
+        .colophon {
+            text-align: center;
+            font-family: 'Georgia', serif;
+            font-style: italic;
+            font-size: 12px;
+            color: var(--ink-faint);
+            margin-top: 48px;
+            padding-top: 24px;
+            border-top: 4px double var(--rule);
+            letter-spacing: 0.04em;
+        }
+
+        @media (max-width: 768px) {
+            .paper { padding: 24px 20px; margin: 0; }
+            .title-banner { font-size: 44px; }
+            .tier-headline .title-en { font-size: 32px; }
+            .tier-headline .title-zh { font-size: 22px; }
+            .tier-lead .title-en { font-size: 24px; }
+            .tier-standard .title-en { font-size: 20px; }
+            .masthead-meta-top { flex-direction: column; gap: 4px; text-align: center; }
+        }
+    </style>
+</head>
+<body>
+    <div class="paper">
+        <header class="masthead">
+            <div class="masthead-meta-top">
+                <span>{{MASTHEAD_DATE}}</span>
+                <span>{{EDITION}}</span>
+            </div>
+            <h1 class="title-banner">{{REPORT_TITLE}}</h1>
+            {{LUNAR_TAG_BLOCK}}
+            <div class="masthead-meta-bottom">
+                <div class="row">
+                    <span>{{ARTICLE_COUNT}} 篇文章</span>
+                    <span class="sep">·</span>
+                    <span>{{TOTAL_COMMENTS}} 条评论</span>
+                    {{TOPICS_INLINE}}
+                </div>
+            </div>
+        </header>
+
+        <main class="container">
+            {{ARTICLES_HTML}}
+        </main>
+
+        <footer class="colophon">
+            {{SOURCE_FOOTER}}
+        </footer>
+    </div>
+</body>
+</html>

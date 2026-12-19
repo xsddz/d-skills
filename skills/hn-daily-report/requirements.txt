@@ -1,0 +1,8 @@
+requests>=2.28
+trafilatura>=1.6
+Pillow>=9.0
+tomli>=2.0; python_version < "3.11"
+# 可选：报头农历
+cnlunar>=0.2
+# 可选：推荐的截图引擎（安装后再执行 python3 -m playwright install chromium）
+playwright>=1.40
