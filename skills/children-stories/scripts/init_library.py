@@ -103,7 +103,7 @@ def main() -> int:
             f"# {library_meta['name']}\n\n"
             f"- 目标受众档位：`{args.profile}`（{preset['label']}）\n"
             f"- 目标语言：`{args.target_language}`\n"
-            "- 下一步：先核验至少一个公版或开放授权来源版本，填入 `sources.json`（参考 `sources.example.json`），再运行 `validate_library.py`。\n",
+            "- 下一步：先核验至少一个公版或开放授权来源版本，填入 `sources.json`（格式参考技能目录中的 `sources.example.json`），再运行技能的 `scripts/validate_library.py`。\n",
             encoding="utf-8",
         )
 

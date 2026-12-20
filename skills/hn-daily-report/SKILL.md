@@ -16,7 +16,7 @@ description: 生成 Hacker News 中文日报：抓取 Top N 帖子的完整原�
 
 ## 前提
 
-- Python 3.9+（3.11 以下需要 `tomli`）。依赖：`pip install -r requirements.txt`（`requests`、`trafilatura`、`Pillow`；可选 `cnlunar`、`playwright`）。
+- Python 3.9+（3.11 以下需要 `tomli`）。依赖：`pip install -r requirements.txt`（核心 `requests`、`trafilatura`、`Pillow`；`cnlunar` 用于报头农历、`playwright` 用于整页截图，缺失时对应部分自动降级）。
 - 一个可用的 LLM 后端，默认使用 `claude -p`（prompt 通过 stdin 传入）；也支持任意 stdin/file/arg CLI 或 OpenAI 兼容 HTTP 接口，见 [references/configuration.md](references/configuration.md)。
 - 截图需要 Chromium 内核浏览器：推荐 `python3 -m playwright install chromium`，也会自动探测系统已安装的 Chrome / Edge。
 
@@ -81,7 +81,8 @@ python3 scripts/story_context.py --id 4242424 --refresh-comments --format json -
 
 - 用户要日报时，运行完整流程；不要手工调用 API 拼元数据表格（缺少正文、评论与摘要）。
 - 不要在回复或日志中回显 API key；key 只通过 `llm.openai.api_key_env` 指定的环境变量读取。
-- 日报使用的模型由 `[llm]` 配置决定，与当前对话模型无关；排查或调整前先读取实际配置文件并说明变更。
+- 日报使用的模型由 `[llm]` 配置决定，与当前对话模型无关；排查时先读取实际配置文件并报告真实后端。
+- 修改配置、模板或脚本前，先向用户说明改什么、为什么、预期效果，确认后再改。
 - 改模板配色或结构前，先读 [references/template-design.md](references/template-design.md)。
 
 ## 参考
