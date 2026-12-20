@@ -8,7 +8,7 @@
 | 记忆与数据 | `data_dir`（默认 `~/hn-daily`，在技能目录之外，升级技能不会丢） | 每一期的原始数据、摘要、日报产物 |
 | 单次运行参数 | 命令行参数 | 抓几条、要不要截图、从哪一步继续 |
 
-`config.json` 可选：不存在时全部使用默认值，摘要由执行技能的 Agent 直接撰写。
+`config.json` 可选：不存在时全部使用默认值（摘要用 `claude -p`）。一条命令跑完全程的前提是配置的 AI 命令可用；不可用时脚本在抓取前就报错退出。
 
 ## `config.json` 字段
 
@@ -17,7 +17,7 @@
 | 字段 | 默认值 | 说明 |
 | --- | --- | --- |
 | `data_dir` | `~/hn-daily` | 每期运行目录的父目录 |
-| `summarizer` | `agent` | 摘要方式：`agent`（Agent 自己写）、`command`（脚本调用一个 AI 命令）、`openai`（脚本调用 OpenAI 兼容接口） |
+| `summarizer` | `command` | 摘要方式：`command`（脚本调用一个 AI 命令）、`openai`（脚本调用 OpenAI 兼容接口）、`agent`（备选：抓取后停下，由 Agent 写摘要） |
 | `command` | `["claude", "-p"]` | `summarizer = command` 时使用；prompt 通过 stdin 传入，命令需输出纯文本 |
 | `openai` | — | `summarizer = openai` 时使用：`base_url`、`model`、`api_key_env`（只写环境变量名，不写密钥） |
 | `timezone` | `Asia/Shanghai` | 决定日期、期号与运行目录名 |
@@ -25,8 +25,9 @@
 
 ### 摘要方式怎么选
 
-- **`agent`（默认）**：无需任何配置，适合交互式使用。数据量大时 Agent 可分批或用子 Agent 并行处理。
-- **`command` / `openai`**：适合一次处理全部 30 篇或无人值守批量运行。任何能从 stdin 读 prompt、输出纯文本的命令都可以，例如 `["claude", "-p"]`、`["di", "ask", "--no-session"]`、`["codex", "exec", "-"]`。本地无鉴权的兼容服务可把 `api_key_env` 设为 `""`。
+- **`command`（默认）**：一条命令跑完全程，适合无人值守。任何能从 stdin 读 prompt、输出纯文本的命令都可以，例如 `["claude", "-p"]`、`["di", "ask", "--no-session"]`、`["codex", "exec", "-"]`。
+- **`openai`**：同样一条命令跑完，直连接口、没有 CLI 冷启动，通常更快。本地无鉴权的兼容服务可把 `api_key_env` 设为 `""`。
+- **`agent`（备选）**：没有可用 AI 命令时使用。脚本抓取后停下，由交互中的 Agent 写摘要后续跑；不适合无人值守。也可以只在单次运行时用 `--summarizer agent` 临时切换。
 
 ## 高级覆盖（`advanced`）
 

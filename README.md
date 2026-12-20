@@ -36,5 +36,5 @@ skills/<skill-name>/
 
 | 技能 | 说明 |
 | --- | --- |
-| [hn-daily-report](./skills/hn-daily-report/SKILL.md) | 抓取 Hacker News Top N 完整原文与评论树，生成中文标题、摘要与评论精华（由 Agent 撰写，或调用配置好的 AI 命令批量生成），渲染报纸风格 HTML、Markdown 与整页 PNG；保存每期原始数据并支持单帖深挖 |
+| [hn-daily-report](./skills/hn-daily-report/SKILL.md) | 一条命令生成 Hacker News 中文日报（可无人值守）：抓取 Top N 完整原文与评论树，调用配置好的 AI 命令生成中文标题、摘要与评论精华，渲染报纸风格 HTML、Markdown 与整页 PNG；保存每期原始数据，参考上一期保持译名一致，并支持单帖深挖 |
 | [children-stories](./skills/children-stories/SKILL.md) | 公版/开放授权儿童故事甄选、忠实翻译与分龄朗读改编（胎教、0–3 岁、3–6 岁、6–10 岁、自定义）；以故事库台账为记忆长期运维，也支持单篇即时改编 |

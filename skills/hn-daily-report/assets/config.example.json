@@ -1,6 +1,6 @@
 {
   "data_dir": "~/hn-daily",
-  "summarizer": "agent",
+  "summarizer": "command",
   "command": ["claude", "-p"],
   "openai": {
     "base_url": "https://api.openai.com/v1",

@@ -10,6 +10,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import tempfile
 import time
@@ -36,6 +37,37 @@ def describe_backend(config: dict) -> str:
     argv = llm.get("command", {}).get("argv")
     shown = argv if isinstance(argv, str) else " ".join(map(str, argv or []))
     return f"command `{shown}` (prompt via {llm.get('command', {}).get('prompt_mode', 'stdin')})"
+
+
+def preflight(config: dict) -> Optional[str]:
+    """Cheap check that the configured summarizer can run, before spending time on fetch.
+
+    Returns an error message, or None when the backend looks usable.
+    """
+    llm = config["llm"]
+    backend = llm.get("backend", "command")
+    if backend == "agent":
+        return None
+    if backend == "command":
+        argv = llm.get("command", {}).get("argv") or []
+        if isinstance(argv, str):
+            argv = shlex.split(argv)
+        if not argv:
+            return "config.json `command` is empty"
+        if shutil.which(str(argv[0])) is None:
+            return (f"AI command not found: {argv[0]!r}. Set `command` in config.json to an installed CLI "
+                    f"that reads the prompt from stdin (e.g. [\"di\", \"ask\", \"--no-session\"]), "
+                    f"or set `summarizer` to \"openai\" / \"agent\".")
+        return None
+    if backend == "openai":
+        cfg = llm.get("openai", {})
+        if not cfg.get("model"):
+            return "config.json `openai.model` is empty"
+        key_env = cfg.get("api_key_env")
+        if key_env and not os.environ.get(key_env):
+            return f"environment variable {key_env} is not set (config.json openai.api_key_env)"
+        return None
+    return f"unknown summarizer {backend!r}"
 
 
 def call_llm(prompt: str, config: dict, timeout: Optional[int] = None) -> str:

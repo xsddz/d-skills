@@ -5,7 +5,11 @@ Every run gets its own directory under the data dir and keeps all artifacts:
 hn_data.json (raw stories + full bodies + full comment trees), summaries.json,
 topics.json, report.html, report.md, report.png and run.json (manifest).
 
-With the default `agent` summarizer the pipeline stops after fetch with status
+With the default summarizer (`command`, an AI CLI configured in config.json) one
+command runs the whole pipeline unattended. The summarizer is checked before the
+fetch starts, so a missing AI command fails fast (exit 1) instead of after fetching.
+
+With the optional `agent` summarizer the pipeline stops after fetch with status
 `awaiting_summaries` (exit 4): the agent writes summaries.json / topics.json into the
 run dir, then resumes with `--run-dir <dir> --from render`.
 
@@ -32,7 +36,7 @@ from common import (
     DATA_FILE, HTML_FILE, MANIFEST_FILE, MARKDOWN_FILE, PNG_FILE, SUMMARIES_FILE, TOPICS_FILE,
     list_run_dirs, load_config, log, now_local, read_json, resolve_output_root, resolve_run_dir, run_stamp, write_json,
 )
-from llm import describe_backend
+from llm import describe_backend, preflight
 
 STEPS = ["fetch", "summarize", "topics", "render", "screenshot"]
 MODULES = {"fetch": fetch, "summarize": summarize, "topics": topics, "render": render, "screenshot": screenshot}
@@ -53,6 +57,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--top-n", type=int, help="override fetch.top_n")
     parser.add_argument("--list", choices=sorted(fetch.STORY_LISTS), help="override fetch.list")
     parser.add_argument("--workers", type=int, help="override llm.parallel_workers")
+    parser.add_argument("--summarizer", choices=["command", "openai", "agent"],
+                        help="override config summarizer for this run (agent = stop after fetch for agent-written summaries)")
     parser.add_argument("--no-topics", action="store_true", help="skip topic extraction")
     parser.add_argument("--no-screenshot", action="store_true", help="skip the PNG screenshot")
     return parser.parse_args()
@@ -65,6 +71,8 @@ def apply_overrides(config: dict, args: argparse.Namespace) -> None:
         config["fetch"]["list"] = args.list
     if args.workers:
         config["llm"]["parallel_workers"] = args.workers
+    if args.summarizer:
+        config["llm"]["backend"] = args.summarizer
     if args.no_topics:
         config["topics"]["enabled"] = False
     if args.no_screenshot:
@@ -116,6 +124,14 @@ def main() -> int:
     if STEPS.index(start_step) > STEPS.index(end_step):
         log(f"❌ --from {start_step} is after --to {end_step}")
         return 2
+    steps_to_run = STEPS[STEPS.index(start_step):STEPS.index(end_step) + 1]
+    if "summarize" in steps_to_run or "topics" in steps_to_run:
+        problem = preflight(config)
+        if problem:
+            log(f"❌ summarizer not usable ({describe_backend(config)}): {problem}")
+            print(json.dumps({"status": "failed", "run_dir": None, "error": problem, "files": {}},
+                             ensure_ascii=False))
+            return 1
     run_dir.mkdir(parents=True, exist_ok=True)
 
     log(f"run dir: {run_dir}")

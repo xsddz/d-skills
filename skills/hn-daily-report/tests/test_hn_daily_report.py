@@ -234,10 +234,49 @@ class RenderAndContextTests(unittest.TestCase):
 
 
 class ConfigAndPipelineTests(unittest.TestCase):
-    def test_defaults_without_config_use_agent_summarizer(self) -> None:
-        cfg, path = common.load_config(None) if not common.CONFIG_PATH.exists() else (common.copy.deepcopy(common.DEFAULT_CONFIG), None)
-        self.assertEqual(cfg["llm"]["backend"], "agent")
+    def test_defaults_without_config_use_command_summarizer(self) -> None:
+        cfg = common.apply_user_config({})
+        self.assertEqual(cfg["llm"]["backend"], "command")
+        self.assertEqual(cfg["llm"]["command"]["argv"], ["claude", "-p"])
         self.assertEqual(cfg["output"]["root"], "~/hn-daily")
+
+    def test_missing_ai_command_fails_fast_before_fetch(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg_path = root / "config.json"
+            cfg_path.write_text(json.dumps({
+                "data_dir": str(root / "data"),
+                "summarizer": "command",
+                "command": ["definitely-not-an-installed-ai-cli"],
+            }), encoding="utf-8")
+            proc = subprocess.run(
+                [sys.executable, "-B", str(SCRIPTS / "pipeline.py"), "--config", str(cfg_path)],
+                capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(proc.returncode, 1)
+            result = json.loads(proc.stdout.strip().splitlines()[-1])
+            self.assertEqual(result["status"], "failed")
+            self.assertIn("AI command not found", result["error"])
+            self.assertFalse((root / "data").exists(), "no run dir should be created when preflight fails")
+
+    def test_previous_run_titles_are_remembered(self) -> None:
+        import summarize as summarize_mod
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            old = root / "2026-12-19-160000"
+            common.write_json(old / common.SUMMARIES_FILE, [
+                {"id": 7, "title_zh": "昨日译名", "summary": "s", "comments_summary": []},
+                {"id": 8, "title_zh": "失败占位", "summary": "s", "comments_summary": [], "failed": True},
+            ])
+            new = root / "2026-12-20-160000"
+            new.mkdir()
+            memory = summarize_mod.previous_titles(new)
+            self.assertEqual(memory, {7: "昨日译名"})
+            prompt = summarize_mod.build_prompt(
+                {"id": 7, "title": "T", "url": "u", "article_body": "b", "comments": []},
+                250, 5, 0, previous_title=memory[7],
+            )
+            self.assertIn("【此前译名】昨日译名", prompt)
 
     def test_user_config_json_maps_onto_internal_defaults(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
