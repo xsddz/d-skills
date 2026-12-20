@@ -3,5 +3,6 @@ __pycache__/
 .venv/
 venv/
 .DS_Store
-config.toml
+# 每台机器首次使用时写入的技能初始化配置
+skills/*/config.json
 output/

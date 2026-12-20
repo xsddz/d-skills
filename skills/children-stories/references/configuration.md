@@ -1,34 +1,33 @@
-# 配置分层与查找规则
+# 初始化与数据位置
 
-为避免本机默认路径与内容库本身互相污染，配置拆成**两层**，各司其职：
+本技能涉及三类信息，各放各的地方：
 
-| 层级 | 文件位置 | 归属与管理 | 存放内容 |
-| --- | --- | --- | --- |
-| **本机/环境配置** | `$XDG_CONFIG_HOME/children-stories/config.toml`（默认 `~/.config/children-stories/config.toml`） | 属于当前机器/用户，**不提交进技能仓库** | 默认故事库路径 `[library].dir` |
-| **故事库配置** | `<library-dir>/library.json` | 属于故事库本身，随故事库目录保存与同步 | `name`、`audience_profile`、`target_language`、字数与批注标题 |
+| 类别 | 放在哪 | 内容 |
+| --- | --- | --- |
+| 初始化配置 | 技能目录下的 `config.json`（首次使用时写入；不入库） | 默认故事库路径 `library_dir` |
+| 记忆与数据 | 故事库目录（在技能目录之外，升级技能不会丢） | `library.json`、三层台账、原文 / 译文 / 朗读版 |
+| 单次运行参数 | 命令行参数 | `--library-dir`（临时换库）、`--check-files`、`--check-remote` |
 
-这样设计的好处：
-- 同一台机器可以同时维护多个不同年龄段的故事库（例如 `~/stories/prenatal` 和 `~/stories/bedtime`），各自通过 `library.json` 声明自己的受众档位，互不干扰。
-- 将故事库目录复制到另一台电脑时，受众档位与三层台账跟着数据走，不会受目标机器环境影响。
-- 更新 `d-skills` 仓库不会覆盖你的个人默认路径配置。
+故事库路径的取值顺序：`--library-dir` > `config.json` 的 `library_dir`。都没有时，按 SKILL.md「首次使用」询问用户。
 
-## 查找优先级
+## `config.json`
 
-1. **本机配置文件**：`--config <path>` > 环境变量 `CHILDREN_STORIES_CONFIG` > `$XDG_CONFIG_HOME/children-stories/config.toml`（默认 `~/.config/children-stories/config.toml`）> `<skill 目录>/config.toml`（被 `.gitignore` 忽略）。
-2. **故事库目录**：`--library-dir <path>` > 环境变量 `CHILDREN_STORIES_LIBRARY` > 本机配置 `[library].dir`。
-
-## 首次使用：初始化新故事库
-
-```bash
-# 1. 创建故事库目录（受众可选：prenatal / toddler / preschool / early-reader / custom）
-python3 scripts/init_library.py --library-dir ~/stories/preschool --profile preschool
-
-# 2. 核验至少一个公版来源版本，写入 ~/stories/preschool/sources.json（参考 sources.example.json）
-
-# 3. 可选：将本机默认库路径写入 ~/.config/children-stories/config.toml（参考 config.example.toml）
-
-# 4. 校验状态
-python3 scripts/validate_library.py --library-dir ~/stories/preschool --check-remote
+```json
+{"library_dir": "~/stories/preschool"}
 ```
 
-`init_library.py` 检测到目标目录已有任一正式 JSON 时会直接报错退出，绝不覆盖现有故事库。
+可以由 `init_library.py --remember` 自动写入，也可以手写。同一台机器维护多个库（例如胎教库和睡前故事库）时，`config.json` 记默认那个，其他库用 `--library-dir` 指定。
+
+## `library.json`
+
+属于故事库本身的属性（面向哪个年龄档位、建议字数、文末批注标题），由 `init_library.py` 生成，随故事库目录一起保存和迁移。字段见 [data-contract.md](data-contract.md)。
+
+## 新建故事库
+
+```bash
+python3 scripts/init_library.py --library-dir ~/stories/preschool --profile preschool --remember
+# 核验至少一个公版来源，写入 ~/stories/preschool/sources.json（格式见 assets/sources.example.json）
+python3 scripts/validate_library.py --check-remote
+```
+
+`init_library.py` 发现目标目录已有任一台账文件时会直接报错退出，绝不覆盖现有故事库。

@@ -1,6 +1,6 @@
 # 报纸风格模板设计原则
 
-内置模板为 `templates/newspaper.html`，由 `scripts/render.py` 填充。修改样式或定制模板前请先阅读本文。
+内置模板为 `assets/newspaper.html`，由 `scripts/render.py` 填充。修改样式或定制模板前请先阅读本文。
 
 ## 核心原则：编辑判断视觉化
 
@@ -48,7 +48,7 @@
 
 ## 模板占位符
 
-自定义 `[report].template` 时，可使用以下占位符（未用到的会被忽略）：
+通过 `config.json` 的 `advanced.report.template` 指定自定义模板时，可使用以下占位符（未用到的会被忽略）：
 
 | 占位符 | 说明 | 示例 |
 | --- | --- | --- |

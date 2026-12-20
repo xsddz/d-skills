@@ -1,13 +1,12 @@
 # 数据契约与状态模型
 
-## 1. `library.json`（库级配置，必备）
+## 1. `library.json`（库级属性，必备）
 
 ```json
 {
   "version": 1,
   "name": "睡前儿童故事库",
   "audience_profile": "preschool",
-  "target_language": "zh",
   "word_count_range": [1000, 2200],
   "reading_minutes": [5, 10],
   "parent_note_heading": "给大人的朗读小批注",

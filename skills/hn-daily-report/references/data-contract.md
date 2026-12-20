@@ -2,14 +2,14 @@
 
 ## 运行目录结构
 
-每次执行 `scripts/pipeline.py` 会在 `<output.root>`（默认 `~/hn-daily`）下创建一个时间戳目录，同一批次的原始数据、摘要、渲染产物和运行清单保存在一起，互不覆盖：
+每次执行 `scripts/pipeline.py` 会在数据目录（`config.json` 的 `data_dir`，默认 `~/hn-daily`）下创建一个时间戳目录，同一期的原始数据、摘要、渲染产物和运行清单保存在一起，互不覆盖：
 
 ```text
 ~/hn-daily/
 ├── latest -> 2026-12-18-194530
 └── 2026-12-18-194530/
     ├── hn_data.json       # 原始抓取快照（不截断）
-    ├── summaries.json     # 逐篇 LLM 摘要与评论精华
+    ├── summaries.json     # 逐篇摘要与评论精华
     ├── topics.json        # 当日聚焦主题词（可选）
     ├── report.html        # 报纸风格 HTML 日报
     ├── report.md          # Markdown 概览（可选）
@@ -17,7 +17,7 @@
     └── run.json           # 本次运行状态与文件清单
 ```
 
-目录名格式 `YYYY-MM-DD-HHMMSS` 使用 `[report].timezone` 时区；其中的 `HHMMSS` 与报头期号（`第 HHMMSS 期`）保持一致。
+目录名格式 `YYYY-MM-DD-HHMMSS` 使用 `config.json` 的 `timezone`；其中的 `HHMMSS` 与报头期号（`第 HHMMSS 期`）保持一致。
 
 ## `hn_data.json`（`schema_version: 2`）
 
@@ -70,7 +70,7 @@
 
 ## `summaries.json`
 
-与 `articles` 保持相同顺序的数组，每项结构：
+与 `articles` 保持相同顺序的数组，**每篇都必须有**（渲染前会校验，缺篇会列出 id 并报错）：
 
 ```json
 {
@@ -81,7 +81,14 @@
 }
 ```
 
-单篇 LLM 多次重试仍失败时，会写入占位摘要并附加 `"failed": true`，不阻塞整份日报渲染；`comments_summary` 为空数组时，HTML 与 Markdown 均自动跳过评论精华区块。
+撰写要求（Agent 写或脚本调用 AI 写都遵循同一标准）：
+
+- `title_zh`：简洁准确的中文标题，不硬翻；`Show HN: X` 译为「展示：X」或具体描述，`Ask HN` 同理。
+- `summary`：250 字左右，基于正文（无正文时基于标题和评论推断并说明）概括核心观点、关键事实与争议焦点。
+- `comments_summary`：最多 5 条、每条 50 字以内，反映社区不同视角；评论稀少或无信息量时给 `[]`，不要用「讨论较少」等占位文字凑数。
+- 字符串内引用一律用「」，不用英文双引号。
+
+脚本调用 AI 时，单篇多次重试仍失败会写入占位摘要并附加 `"failed": true`；`comments_summary` 为空数组时，HTML 与 Markdown 自动跳过评论精华区块。
 
 ## `topics.json`
 
@@ -89,7 +96,7 @@
 {"topics": ["AI 模型", "网络安全", "开源软件"]}
 ```
 
-best-effort 产物；抽取失败或 `[topics].enabled = false` 时不生成，渲染层自动省略“聚焦”段落。
+3 个 2–6 字的具体方向词（不要「技术」这类泛词，彼此要有差异）。可选产物，缺失时报头省略“聚焦”段落。
 
 ## `run.json`
 
@@ -98,8 +105,8 @@ best-effort 产物；抽取失败或 `[topics].enabled = false` 时不生成，�
 ```json
 {
   "run_dir": "/path/to/2026-12-18-194530",
-  "config_file": "/path/to/config.toml",
-  "llm_backend": "command `claude -p` (prompt via stdin)",
+  "config_file": "/path/to/hn-daily-report/config.json",
+  "llm_backend": "agent (the executing agent writes summaries.json / topics.json)",
   "started_at": "2026-12-18T19:45:30+08:00",
   "finished_at": "2026-12-18T19:46:22+08:00",
   "status": "ok",
@@ -121,4 +128,5 @@ best-effort 产物；抽取失败或 `[topics].enabled = false` 时不生成，�
 `status` 取值：
 - `ok`：所有启用步骤成功（退出码 `0`）
 - `partial`：仅 `screenshot` 失败，HTML/Markdown/JSON 均有效（退出码 `3`）
+- `awaiting_summaries`：摘要方式为 `agent`，等待 Agent 写入 `summaries.json` / `topics.json`（退出码 `4`）
 - `failed`：`fetch`、`summarize` 或 `render` 失败（退出码 `1`）

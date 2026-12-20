@@ -1,9 +1,0 @@
-# children-stories 本机配置示例（可选）
-#
-# 复制到 ~/.config/children-stories/config.toml（遵循 $XDG_CONFIG_HOME）后按需修改。
-# 仅放本机默认路径等环境配置，不要提交进技能仓库。
-# 故事库本身的属性（受众档位、目标语言、字数范围）存放在 <library-dir>/library.json 中随库同步。
-
-[library]
-# 未通过 --library-dir 或环境变量 CHILDREN_STORIES_LIBRARY 指定时使用的默认故事库目录
-dir = "~/stories/preschool"

@@ -54,6 +54,35 @@ def tier_for(rank: int) -> str:
     return "lead" if rank <= 5 else "standard"
 
 
+def validate_summaries(summaries, articles: list[dict]) -> dict:
+    """Check summaries.json against hn_data.json; raise one error listing every problem."""
+    if not isinstance(summaries, list):
+        raise ValueError("summaries.json must be a JSON array of objects")
+    problems: list[str] = []
+    by_id: dict = {}
+    for index, item in enumerate(summaries):
+        if not isinstance(item, dict):
+            problems.append(f"item {index} is not an object")
+            continue
+        try:
+            sid = int(item.get("id"))
+        except (TypeError, ValueError):
+            problems.append(f"item {index} has no integer id")
+            continue
+        for field in ("title_zh", "summary"):
+            if not isinstance(item.get(field), str) or not item[field].strip():
+                problems.append(f"id {sid}: {field} must be a non-empty string")
+        if not isinstance(item.get("comments_summary", []), list):
+            problems.append(f"id {sid}: comments_summary must be a list")
+        by_id[sid] = dict(item, id=sid)
+    missing = [a["id"] for a in articles if int(a["id"]) not in by_id]
+    if missing:
+        problems.append(f"no summary for story ids {missing}")
+    if problems:
+        raise ValueError("summaries.json is incomplete or invalid: " + "; ".join(problems))
+    return by_id
+
+
 class ReportContext:
     """Everything both renderers need, computed once."""
 
@@ -62,8 +91,10 @@ class ReportContext:
         self.data = read_json(run_dir / DATA_FILE)
         summaries_path = run_dir / SUMMARIES_FILE
         if not summaries_path.exists():
-            raise FileNotFoundError(f"{summaries_path} not found; run the summarize step first")
-        self.summary_by_id = {s["id"]: s for s in read_json(summaries_path)}
+            raise FileNotFoundError(
+                f"{summaries_path} not found; write it (agent summarizer) or run the summarize step first"
+            )
+        self.summary_by_id = validate_summaries(read_json(summaries_path), self.data.get("articles", []))
         self.topics: list[str] = []
         topics_path = run_dir / TOPICS_FILE
         if topics_path.exists():

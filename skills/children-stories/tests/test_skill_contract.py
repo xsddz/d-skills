@@ -9,7 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SKILL = ROOT / "SKILL.md"
 PROFILES = ROOT / "references" / "audience-profiles.md"
-CONFIG_EXAMPLE = ROOT / "config.example.toml"
+CONFIG_DOC = ROOT / "references" / "configuration.md"
 
 
 class SkillContractTests(unittest.TestCase):
@@ -17,7 +17,7 @@ class SkillContractTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.skill = SKILL.read_text(encoding="utf-8")
         cls.profiles = PROFILES.read_text(encoding="utf-8")
-        cls.config_example = CONFIG_EXAMPLE.read_text(encoding="utf-8")
+        cls.config_example = CONFIG_DOC.read_text(encoding="utf-8")
 
     def test_explicit_count_is_a_total_processing_quota(self) -> None:
         for phrase in (
@@ -83,10 +83,19 @@ class SkillContractTests(unittest.TestCase):
             "prenatal-stories",
             "blocked_unsuitable_for_prenatal_adaptation",
             "not_applicable_source_zh",
+            "config.toml",
+            "XDG_CONFIG_HOME",
+            "target_language",
+            "<target-lang>",
         ):
             for idx, doc in enumerate(docs):
                 with self.subTest(forbidden=forbidden, doc_index=idx):
                     self.assertNotIn(forbidden, doc)
+
+    def test_setup_memory_and_gotchas_sections_present(self) -> None:
+        for phrase in ("## 首次使用：初始化", "## 记忆与数据", "## 踩坑提醒（Gotchas）", "--remember"):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, self.skill)
 
 
 if __name__ == "__main__":

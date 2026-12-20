@@ -1,94 +1,87 @@
 ---
 name: hn-daily-report
-description: 生成 Hacker News 中文日报：抓取 Top N 帖子的完整原文与全部评论，逐篇调用可配置的 LLM（任意 CLI 或 OpenAI 兼容接口）生成中文标题、摘要和评论精华，渲染报纸风格 HTML、Markdown 与整页 PNG，并保留每次的原始抓取数据；也支持基于日报对单帖深挖。Use when the user asks for an HN / Hacker News daily report, digest, 热榜, 中文摘要, or wants to dig into a story from a generated report.
+description: 生成 Hacker News 中文日报：抓取 Top N 帖子的完整原文与全部评论，生成中文标题、摘要、评论精华与当日主题，渲染报纸风格 HTML、Markdown 与整页 PNG，并保存每一期的原始数据；也支持基于已有日报对单帖深挖。Use when the user asks for an HN / Hacker News daily report, digest, 热榜, 中文摘要, or wants to dig into a story from a generated report.
+compatibility: Requires Python 3.9+, network access to news.ycombinator.com / hn.algolia.com, and a Chromium-based browser (Playwright recommended) for the PNG.
 ---
 
 # Hacker News 中文日报
 
-抓取 HN 榜单 → 正文（trafilatura）+ 完整评论树 → 逐篇 LLM 中文摘要与评论精华 → 当日主题词 → 报纸风格 HTML / Markdown → 整页 PNG。本技能纯粹负责内容采集与日报生成，每次运行的全部产物与原始数据保存在独立目录中，供下游自由阅读、存档或二次加工。
+脚本负责确定性工作（抓取、校验、渲染、截图），摘要与主题由 Agent 撰写，或交给配置好的 AI 命令批量生成。
 
-## 何时使用
+## 首次使用：初始化
 
-- 用户要求「生成 / 跑一次 HN 日报」「看看 HN 今天 Top 30」「Hacker News 中文摘要 / 热榜」。
-- 用户从已生成的日报中挑选某一帖，希望查看原文与评论或展开分析 → 见下文「单帖深挖」。
+检查技能目录下是否有 `config.json`：
 
-不适用：只询问某一条 HN 的具体事实时，不必跑整条 pipeline。可直接查询该帖，或用 `story_context.py` 读取已有日报的数据。
+- **没有** → 先问用户两件事，再按 `assets/config.example.json` 写出 `config.json`：
+  1. 数据存放目录（默认 `~/hn-daily`）；
+  2. 摘要方式：**由 Agent 直接写**（默认，无需配置）／指定一个 AI 命令（如 `di ask --no-session`，适合一次处理全部帖子或无人值守）／OpenAI 兼容接口。
+  用户不想配置时直接用默认值继续。
+- **有** → 直接使用。字段说明见 [references/configuration.md](references/configuration.md)，仅在用户要改配置时读取。
 
-## 前提
+依赖：`pip install -r requirements.txt`；截图再执行 `python3 -m playwright install chromium`。
 
-- Python 3.9+（3.11 以下需要 `tomli`）。依赖：`pip install -r requirements.txt`（核心 `requests`、`trafilatura`、`Pillow`；`cnlunar` 用于报头农历、`playwright` 用于整页截图，缺失时对应部分自动降级）。
-- 一个可用的 LLM 后端，默认使用 `claude -p`（prompt 通过 stdin 传入）；也支持任意 stdin/file/arg CLI 或 OpenAI 兼容 HTTP 接口，见 [references/configuration.md](references/configuration.md)。
-- 截图需要 Chromium 内核浏览器：推荐 `python3 -m playwright install chromium`，也会自动探测系统已安装的 Chrome / Edge。
-
-首次使用时，把 `config.example.toml` 复制为 `$XDG_CONFIG_HOME/hn-daily-report/config.toml`（默认 `~/.config/hn-daily-report/config.toml`），按需修改 LLM 与输出目录。
-
-## 运行
+## 生成日报
 
 ```bash
-python3 scripts/pipeline.py                                  # 完整流程（路径相对本 Skill 目录）
-python3 scripts/pipeline.py --top-n 10                       # 少量试跑
-python3 scripts/pipeline.py --no-screenshot                  # 只出 HTML / Markdown
-python3 scripts/pipeline.py --run-dir latest --from render   # 复用已有数据，只重新渲染和截图
+python3 scripts/pipeline.py                 # 抓取 Top 30，按 config 的摘要方式继续
+python3 scripts/pipeline.py --top-n 10      # 少量试跑
+python3 scripts/pipeline.py --no-screenshot # 不截图
 ```
 
-常用参数：`--config`、`--output-root`、`--list {topstories,beststories,newstories,askstories,showstories}`、`--workers`、`--to <step>`、`--no-topics`。
+**摘要方式为 agent（默认）时**，脚本抓取完成后以退出码 `4`、状态 `awaiting_summaries` 停下，并给出 `run_dir`：
 
-**交互式 Agent 免配外部 LLM 模式**：如果当前环境没有配置可用的外部 LLM CLI 或 API key，可以直接由当前 Agent 承担摘要和主题词步骤，渲染与截图仍由脚本完成（不要手写 HTML）：
+1. 读 `<run_dir>/hn_data.json`（30 篇完整正文与评论，约数 MB，需分批读取或交给子 Agent 并行）。
+2. 写 `<run_dir>/summaries.json`：每篇 `{id, title_zh, summary, comments_summary}`，格式与要求见 [references/data-contract.md](references/data-contract.md)。
+3. 写 `<run_dir>/topics.json`：`{"topics": [3 个 2–6 字主题词]}`。
+4. `python3 scripts/pipeline.py --run-dir <run_dir> --from render`：脚本会先校验摘要，缺篇或字段不合法会列出具体 id，修正后重跑。
 
-1. 抓取原始数据：`python3 scripts/pipeline.py --to fetch`（记下输出的 `run_dir`）。
-2. 读取 `<run_dir>/hn_data.json`（每篇完整正文与评论，篇数较多时可分批或并行子 Agent 处理），严格按 [references/data-contract.md](references/data-contract.md) 写出 `<run_dir>/summaries.json` 与 `<run_dir>/topics.json`。
-3. 渲染并截图：`python3 scripts/pipeline.py --run-dir <run_dir> --from render`。
+**摘要方式为 command / openai 时**，一条命令跑完全程（CLI 约 7–30 分钟，HTTP 接口约 1–3 分钟），耗时长时以后台任务运行。
 
-**耗时**：抓取约 30–50 秒（Algolia 单次拉树，必要时自动回退 Firebase）；摘要在 OpenAI 兼容 HTTP 后端下约 1–3 分钟，CLI 后端视冷启动与并发数约 7–30 分钟；Playwright 截图约 1–5 秒。耗时较长时建议以后台任务运行。
+stdout 最后一行是结果 JSON：`{"status", "run_dir", "files"}`。退出码：`0` 成功，`3` 仅截图失败（HTML 与数据可用），`4` 等待 Agent 写摘要，`1` 失败。
 
-**输出与脚本集成**：进度写到 stderr；stdout 最后一行输出标准 JSON `{"status": "ok|partial|failed", "run_dir": ..., "files": {...}}`。退出码 `0` = 成功，`3` = 仅截图失败（HTML/Markdown/原始数据均有效），`1` = 失败。外部定时任务或通知脚本直接解析这行 JSON 或读取 `<output.root>/latest` 即可。
+## 记忆与数据
 
-## 产物与数据保留
+`data_dir` 下每期一个 `YYYY-MM-DD-HHMMSS/` 目录，`latest` 指向最新一期，默认永久保留：
 
 ```text
-<output.root, 默认 ~/hn-daily>/
+<data_dir>/
 ├── latest -> 2026-12-18-191000
 └── 2026-12-18-191000/
-    ├── hn_data.json     原始抓取：元数据 + 完整正文 + 完整评论树（不截断）
-    ├── summaries.json   每篇的中文标题 / 摘要 / 评论精华
-    ├── topics.json      当日聚焦主题词
-    ├── report.html      报纸风格日报
-    ├── report.md        Markdown 版概览
-    ├── report.png       整页截图
-    └── run.json         运行清单：各步骤状态、耗时、错误、文件路径
+    ├── hn_data.json     原始数据：元数据 + 完整正文 + 完整评论树
+    ├── summaries.json   每篇中文标题 / 摘要 / 评论精华
+    ├── topics.json      当日主题词
+    ├── report.html / report.md / report.png
+    └── run.json         各步骤状态、耗时、文件路径
 ```
 
-默认保留全部历史（`output.keep_runs = 0`）。字段定义见 [references/data-contract.md](references/data-contract.md)。
-
-## 产物核验
-
-1. 检查 stdout JSON 的 `status`：为 `ok` 即全部完成；若为 `partial`，HTML 与原始数据仍然有效，可按 [references/troubleshooting.md](references/troubleshooting.md) 修复浏览器环境后执行 `--run-dir <run> --from screenshot`。
-2. 交付前确认 `report.png` 位于本次 `run_dir` 且画面正常（不是浏览器错误页）。
+利用历史：撰写摘要前可读上一期 `summaries.json`，同一 `id` 再次上榜时沿用已有的 `title_zh`，保持译名一致。
 
 ## 单帖深挖
 
-用户指定日报中的某一帖（如「第 3 条」「展开 XXX 那篇」）时，读取**结构化数据**，不要解析 HTML：
+用户指定日报中的某一帖（「第 3 条」「展开 XXX」）时，读结构化数据，不解析 HTML：
 
 ```bash
 python3 scripts/story_context.py --rank 3
 python3 scripts/story_context.py --title "SQLite" --run 2026-12-18-191000
-python3 scripts/story_context.py --id 4242424 --refresh-comments --format json -o /tmp/story.json
+python3 scripts/story_context.py --id 4242424 --refresh-comments
 ```
 
-输出包含快照元数据、日报摘要、完整正文和按楼层嵌套的全部评论。`--refresh-comments` 会额外拉取当前的评论树，并与快照分别标注时间。之后按 [references/deep-dive.md](references/deep-dive.md) 输出材料导读、详情文档或分享稿。
+之后按 [references/deep-dive.md](references/deep-dive.md) 输出材料导读或分享稿。
 
-## 规则
+## 踩坑提醒（Gotchas）
 
-- 用户要日报时，运行完整流程；不要手工调用 API 拼元数据表格（缺少正文、评论与摘要）。
-- 不要在回复或日志中回显 API key；key 只通过 `llm.openai.api_key_env` 指定的环境变量读取。
-- 日报使用的模型由 `[llm]` 配置决定，与当前对话模型无关；排查时先读取实际配置文件并报告真实后端。
-- 修改配置、模板或脚本前，先向用户说明改什么、为什么、预期效果，确认后再改。
-- 改模板配色或结构前，先读 [references/template-design.md](references/template-design.md)。
+- **评论时间口径**：`hn_data.json` 是抓取时刻的快照；`--refresh-comments` 拿到的是当前评论树（不含已删除评论）。引用分数、评论数时注明是哪个时刻的数据，不要混用。
+- **评论里的链接**：HN 页面显示的链接会被截断，引用时以数据中的真实 `href` 为准。
+- **摘要 JSON 里的引号**：字符串内引用一律用「」，不用英文双引号，否则 JSON 会坏。
+- **交付截图前**：确认 `report.png` 属于本次 `run_dir`，并查看确认不是浏览器错误页；Linux 上 snap 版 Chromium 常截图失败，见 [references/troubleshooting.md](references/troubleshooting.md)。
+- **不要手工拼表格**：用户要日报时跑完整流程；只调 API 拿到的元数据没有正文、评论和摘要。
+- **模型 ≠ 对话模型**：`command` / `openai` 模式用的是 `config.json` 里的模型，与当前对话模型无关。
+- **改动前先确认**：修改 `config.json`、模板或脚本前，先向用户说明改什么、为什么，确认后再改。
 
-## 参考
+## 参考文档（按需读取）
 
-- [references/configuration.md](references/configuration.md)：配置查找顺序、全部配置项、LLM 后端示例
-- [references/data-contract.md](references/data-contract.md)：运行目录与 JSON 字段契约
-- [references/deep-dive.md](references/deep-dive.md)：单帖深挖工作流与详情文档模板
-- [references/template-design.md](references/template-design.md)：报纸风格模板的设计原则与占位符
-- [references/troubleshooting.md](references/troubleshooting.md)：截图、LLM、抓取常见问题
+- [references/configuration.md](references/configuration.md)：初始化或修改 `config.json` 时
+- [references/data-contract.md](references/data-contract.md)：撰写 `summaries.json` / `topics.json` 或解析运行产物时
+- [references/deep-dive.md](references/deep-dive.md)：单帖深挖时
+- [references/template-design.md](references/template-design.md)：修改报纸模板 `assets/newspaper.html` 时
+- [references/troubleshooting.md](references/troubleshooting.md)：截图、AI 调用或抓取出错时

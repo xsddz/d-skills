@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
 """HN daily report pipeline: fetch → summarize → topics → render → screenshot.
 
-Every run gets its own directory under the output root and keeps all artifacts:
+Every run gets its own directory under the data dir and keeps all artifacts:
 hn_data.json (raw stories + full bodies + full comment trees), summaries.json,
 topics.json, report.html, report.md, report.png and run.json (manifest).
 
+With the default `agent` summarizer the pipeline stops after fetch with status
+`awaiting_summaries` (exit 4): the agent writes summaries.json / topics.json into the
+run dir, then resumes with `--run-dir <dir> --from render`.
+
 Progress goes to stderr. stdout ends with one JSON line summarizing status,
-run_dir and produced file paths.
+run_dir and produced file paths. Exit codes: 0 ok, 1 failed, 2 bad arguments,
+3 only the screenshot failed, 4 awaiting agent-written summaries.
 """
 
 from __future__ import annotations
@@ -35,9 +40,13 @@ OPTIONAL_STEPS = {"topics"}  # failures here never stop the pipeline
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Generate the Hacker News Chinese daily report.")
-    parser.add_argument("--config", help="config TOML (default lookup: $HN_DAILY_CONFIG, ~/.config/hn-daily-report/config.toml, <skill>/config.toml)")
-    parser.add_argument("--output-root", help="parent directory for run folders (default: output.root, ~/hn-daily)")
+    parser = argparse.ArgumentParser(
+        description="Generate the Hacker News Chinese daily report.",
+        epilog="Exit codes: 0 ok, 1 failed, 2 bad arguments, 3 screenshot failed (HTML/data valid), "
+               "4 awaiting agent-written summaries.json/topics.json.",
+    )
+    parser.add_argument("--config", help="config.json path (default: <skill>/config.json if present, else built-in defaults)")
+    parser.add_argument("--output-root", help="data dir that holds run folders (default: config data_dir, ~/hn-daily)")
     parser.add_argument("--run-dir", help="reuse an existing run ('latest', a run name or a path) instead of starting a new one")
     parser.add_argument("--from", dest="from_step", choices=STEPS, help="start from this step (needs --run-dir for anything after fetch)")
     parser.add_argument("--to", dest="to_step", choices=STEPS, help="stop after this step (e.g. --to fetch when the agent summarizes directly)")
@@ -132,12 +141,23 @@ def main() -> int:
         "topics": config["topics"].get("enabled", True),
         "screenshot": config["screenshot"].get("enabled", True),
     }
+    agent_mode = config["llm"].get("backend") == "agent"
 
     status = "ok"
     exit_code = 0
     for step in STEPS[STEPS.index(start_step):STEPS.index(end_step) + 1]:
         if not enabled.get(step, True):
             manifest["steps"][step] = {"status": "skipped"}
+            continue
+        if agent_mode and step in ("summarize", "topics"):
+            if step == "summarize" and not (run_dir / SUMMARIES_FILE).exists():
+                manifest["steps"][step] = {"status": "awaiting_agent"}
+                status, exit_code = "awaiting_summaries", 4
+                log(f"⏸  summarizer=agent: write {SUMMARIES_FILE} (and {TOPICS_FILE}) into {run_dir}, "
+                    f"then run: pipeline.py --run-dir {run_dir} --from render")
+                write_json(run_dir / MANIFEST_FILE, manifest)
+                break
+            manifest["steps"][step] = {"status": "agent"}
             continue
         if step == "summarize":  # stale downstream artifacts must not mix with a fresh run
             for name in (SUMMARIES_FILE, TOPICS_FILE):
@@ -160,7 +180,7 @@ def main() -> int:
         finally:
             write_json(run_dir / MANIFEST_FILE, manifest)
 
-    if (run_dir / HTML_FILE).exists() and status != "failed":
+    if (run_dir / HTML_FILE).exists() and status not in ("failed", "awaiting_summaries"):
         if config["output"].get("update_latest_link", True):
             update_latest_link(root, run_dir)
         manifest["pruned"] = prune_runs(root, int(config["output"].get("keep_runs", 0) or 0), run_dir)

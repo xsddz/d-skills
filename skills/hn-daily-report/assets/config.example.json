@@ -1,0 +1,12 @@
+{
+  "data_dir": "~/hn-daily",
+  "summarizer": "agent",
+  "command": ["claude", "-p"],
+  "openai": {
+    "base_url": "https://api.openai.com/v1",
+    "model": "",
+    "api_key_env": "OPENAI_API_KEY"
+  },
+  "timezone": "Asia/Shanghai",
+  "title": "The Hacker Daily"
+}

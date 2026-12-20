@@ -36,7 +36,6 @@ class LibraryValidationTests(unittest.TestCase):
             "version": 1,
             "name": "Test Preschool Stories",
             "audience_profile": "preschool",
-            "target_language": "zh",
         }
         self.sources = {
             "version": 1,
@@ -196,24 +195,31 @@ class LibraryValidationTests(unittest.TestCase):
         self.assertEqual(report["summary"]["ledger_in_progress"], 1)
         self.assertEqual([s["id"] for s in report["in_progress_stories"]], ["half-done"])
 
-    def test_malformed_config_toml_fails_closed_as_json(self) -> None:
-        cfg = Path(self.temporary.name) / "broken.toml"
-        cfg.write_text('[library]\ndir = "unterminated\\x\n', encoding="utf-8")
+    def test_malformed_config_fails_closed_as_json(self) -> None:
+        cfg = Path(self.temporary.name) / "broken.json"
+        cfg.write_text('{"library_dir": "unterminated', encoding="utf-8")
         result = self.run_validate("--config", str(cfg))
         self.assertEqual(result.returncode, 1)
         self.assertNotIn("Traceback", result.stderr)
         err = json.loads(result.stderr)
         self.assertIn("error", err)
 
-    def test_config_toml_resolves_library_dir(self) -> None:
+    def test_config_json_resolves_library_dir(self) -> None:
         zh_base = Path(self.temporary.name) / "睡前故事库"
         self.base.rename(zh_base)
-        cfg = Path(self.temporary.name) / "config.toml"
-        cfg.write_text(f'[library]\ndir = "{zh_base}"\n', encoding="utf-8")
+        cfg = Path(self.temporary.name) / "config.json"
+        cfg.write_text(json.dumps({"library_dir": str(zh_base)}, ensure_ascii=False), encoding="utf-8")
         result = self.run_validate("--config", str(cfg))
         self.assertEqual(result.returncode, 0, result.stderr)
         report = json.loads(result.stdout)
         self.assertEqual(Path(report["library_dir"]), zh_base.resolve())
+
+    def test_missing_library_dir_explains_setup(self) -> None:
+        cfg = Path(self.temporary.name) / "empty.json"
+        cfg.write_text("{}", encoding="utf-8")
+        result = self.run_validate("--config", str(cfg))
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("first-use setup", result.stderr)
 
     def test_init_library_bootstraps_and_refuses_overwrite(self) -> None:
         fresh = Path(self.temporary.name) / "fresh-lib"

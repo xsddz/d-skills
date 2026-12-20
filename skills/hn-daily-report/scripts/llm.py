@@ -28,6 +28,8 @@ class LLMError(RuntimeError):
 
 def describe_backend(config: dict) -> str:
     llm = config["llm"]
+    if llm.get("backend") == "agent":
+        return "agent (the executing agent writes summaries.json / topics.json)"
     if llm.get("backend") == "openai":
         cfg = llm.get("openai", {})
         return f"openai-compatible model={cfg.get('model')!r} base_url={cfg.get('base_url')!r}"
@@ -44,7 +46,9 @@ def call_llm(prompt: str, config: dict, timeout: Optional[int] = None) -> str:
         return _call_command(prompt, llm.get("command", {}), timeout)
     if backend == "openai":
         return _call_openai(prompt, llm.get("openai", {}), timeout)
-    raise LLMError(f"unknown llm.backend: {backend!r} (expected 'command' or 'openai')")
+    if backend == "agent":
+        raise LLMError("summarizer is 'agent': the executing agent writes summaries itself, no script-side LLM call")
+    raise LLMError(f"unknown llm.backend: {backend!r} (expected 'agent', 'command' or 'openai')")
 
 
 def _call_command(prompt: str, cfg: dict, timeout: int) -> str:

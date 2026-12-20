@@ -16,8 +16,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
-import re
 import sys
 import urllib.error
 import urllib.request
@@ -25,18 +23,9 @@ from collections import Counter
 from pathlib import Path
 from typing import Any, Optional
 
-try:  # Python 3.11+
-    import tomllib  # type: ignore[import-not-found]
-except ModuleNotFoundError:  # pragma: no cover
-    try:
-        import tomli as tomllib  # type: ignore[no-redef]
-    except ModuleNotFoundError:
-        tomllib = None  # type: ignore[assignment]
-
 USER_AGENT = "children-stories-validator/1.0 (+source-validation)"
 SKILL_DIR = Path(__file__).resolve().parent.parent
-CONFIG_ENV = "CHILDREN_STORIES_CONFIG"
-LIBRARY_ENV = "CHILDREN_STORIES_LIBRARY"
+CONFIG_PATH = SKILL_DIR / "config.json"
 
 ALLOWED_QUEUE_STATUSES = {"candidate", "fetch_failed"}
 BUILTIN_PROFILES = {"prenatal", "toddler", "preschool", "early-reader", "custom"}
@@ -64,90 +53,31 @@ class StateError(ValueError):
 
 # ---------------------------------------------------------------- config
 
-def _xdg_config_path() -> Path:
-    xdg = os.environ.get("XDG_CONFIG_HOME")
-    base = Path(xdg).expanduser() if xdg else Path.home() / ".config"
-    return base / "children-stories" / "config.toml"
-
-
-def _parse_minimal_toml(text: str) -> dict[str, Any]:
-    """Minimal fallback for basic [section] + key = value TOML on Python < 3.11 without tomli."""
-    data: dict[str, Any] = {}
-    current = data
-    for raw_line in text.splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#"):
-            continue
-        if line.startswith("[") and line.endswith("]"):
-            section = line[1:-1].strip()
-            current = data
-            for part in section.split("."):
-                current = current.setdefault(part.strip(), {})
-            continue
-        if "=" not in line:
-            continue
-        key, raw_val = line.split("=", 1)
-        key = key.strip()
-        val = raw_val.strip()
-        # Strip trailing comment outside quotes
-        if val.startswith('"'):
-            m = re.match(r'^"((?:[^"\\]|\\.)*)"', val)
-            if m:
-                current[key] = json.loads(m.group(0))
-                continue
-        elif val.startswith("'"):
-            m = re.match(r"^'([^']*)'", val)
-            if m:
-                current[key] = m.group(1)
-                continue
-        val = val.split("#", 1)[0].strip()
-        if val in ("true", "false"):
-            current[key] = val == "true"
-        elif re.fullmatch(r"-?\d+", val):
-            current[key] = int(val)
-        else:
-            current[key] = val
-    return data
-
-
-def load_toml(path: Path) -> dict[str, Any]:
-    try:
-        if tomllib is not None:
-            with path.open("rb") as handle:
-                return tomllib.load(handle)
-        return _parse_minimal_toml(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, ValueError, json.JSONDecodeError) as exc:
-        raise StateError(f"invalid TOML config {path}: {exc}") from exc
-
-
-def resolve_config_path(cli_path: Optional[str]) -> Optional[Path]:
+def load_config(cli_path: Optional[str]) -> tuple[dict[str, Any], Optional[Path]]:
+    """--config <file> > <skill>/config.json (written during first-use setup) > none."""
     if cli_path:
         path = Path(cli_path).expanduser()
         if not path.is_file():
             raise StateError(f"config file not found: {path}")
-        return path
-    env_path = os.environ.get(CONFIG_ENV)
-    if env_path:
-        path = Path(env_path).expanduser()
-        if not path.is_file():
-            raise StateError(f"${CONFIG_ENV} points to a missing file: {path}")
-        return path
-    for candidate in (_xdg_config_path(), SKILL_DIR / "config.toml"):
-        if candidate.is_file():
-            return candidate
-    return None
+    elif CONFIG_PATH.is_file():
+        path = CONFIG_PATH
+    else:
+        return {}, None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise StateError(f"invalid config file {path}: {exc}") from exc
+    if not isinstance(data, dict):
+        raise StateError(f"config file {path} must contain a JSON object")
+    return data, path
 
 
 def resolve_library_dir(cli_dir: Optional[str], config: dict[str, Any]) -> Path:
-    raw = (
-        cli_dir
-        or os.environ.get(LIBRARY_ENV)
-        or (config.get("library") or {}).get("dir")
-    )
+    raw = cli_dir or config.get("library_dir")
     if not raw:
         raise StateError(
-            "library directory not specified; pass --library-dir, set "
-            f"${LIBRARY_ENV}, or configure [library].dir in config.toml"
+            "library directory not specified; pass --library-dir or complete first-use setup "
+            "(write library_dir into the skill's config.json)"
         )
     return Path(str(raw)).expanduser().resolve()
 
@@ -181,8 +111,6 @@ def validate_library_meta(path: Path) -> tuple[dict[str, Any], list[str]]:
         warnings.append(f"library.json.audience_profile {profile!r} is not a built-in profile ({sorted(BUILTIN_PROFILES)})")
     if profile == "custom" and not (isinstance(data.get("audience_notes"), str) and data["audience_notes"].strip()):
         warnings.append("library.json uses audience_profile='custom' without non-empty audience_notes")
-    target_lang = data.get("target_language", "zh")
-    nonempty_string(target_lang, "target_language", "library.json")
     return data, warnings
 
 
@@ -415,15 +343,14 @@ def choose_next(
 def main() -> int:
     parser = argparse.ArgumentParser(description="Validate a children-stories library (read-only, fail-closed).")
     parser.add_argument("--library-dir", help="path to the story library directory")
-    parser.add_argument("--config", help="optional user config.toml path")
+    parser.add_argument("--config", help="config.json path (default: <skill>/config.json written during first-use setup)")
     parser.add_argument("--check-files", action="store_true", help="verify raw/translation/adapted paths in manifest exist")
     parser.add_argument("--check-remote", action="store_true", help="check each source catalog/metadata/text endpoint")
     parser.add_argument("--timeout", type=int, default=25)
     args = parser.parse_args()
 
     try:
-        config_path = resolve_config_path(args.config)
-        config = load_toml(config_path) if config_path else {}
+        config, config_path = load_config(args.config)
         base = resolve_library_dir(args.library_dir, config)
         if not base.is_dir():
             raise StateError(f"library directory does not exist: {base}")
@@ -475,7 +402,6 @@ def main() -> int:
             "library_dir": str(base),
             "config_file": str(config_path) if config_path else None,
             "audience_profile": library_meta.get("audience_profile"),
-            "target_language": library_meta.get("target_language", "zh"),
             "files": {
                 "library": str(base / "library.json"),
                 "sources": str(sources_path),

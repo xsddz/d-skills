@@ -233,15 +233,89 @@ class RenderAndContextTests(unittest.TestCase):
         self.assertIsNotNone(common.parse_fetch_time({"fetch_time": "2026-05-26 21:10:15 北京时间"}))
 
 
+class ConfigAndPipelineTests(unittest.TestCase):
+    def test_defaults_without_config_use_agent_summarizer(self) -> None:
+        cfg, path = common.load_config(None) if not common.CONFIG_PATH.exists() else (common.copy.deepcopy(common.DEFAULT_CONFIG), None)
+        self.assertEqual(cfg["llm"]["backend"], "agent")
+        self.assertEqual(cfg["output"]["root"], "~/hn-daily")
+
+    def test_user_config_json_maps_onto_internal_defaults(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "config.json"
+            path.write_text(json.dumps({
+                "data_dir": "/tmp/hn-test-data",
+                "summarizer": "command",
+                "command": ["di", "ask", "--no-session"],
+                "timezone": "UTC",
+                "title": "Daily HN",
+                "advanced": {"llm": {"parallel_workers": 5}, "report": {"show_lunar": False}},
+            }), encoding="utf-8")
+            cfg, used = common.load_config(str(path))
+        self.assertEqual(used, path)
+        self.assertEqual(cfg["output"]["root"], "/tmp/hn-test-data")
+        self.assertEqual(cfg["llm"]["backend"], "command")
+        self.assertEqual(cfg["llm"]["command"]["argv"], ["di", "ask", "--no-session"])
+        self.assertEqual(cfg["llm"]["parallel_workers"], 5)
+        self.assertEqual(cfg["report"]["title"], "Daily HN")
+        self.assertFalse(cfg["report"]["show_lunar"])
+
+    def test_invalid_summarizer_is_rejected(self) -> None:
+        with self.assertRaises(RuntimeError):
+            common.apply_user_config({"summarizer": "gpt"})
+
+    def test_agent_mode_pauses_then_renders_after_agent_writes_summaries(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            run_dir = root / "2026-12-20-100000"
+            data = {
+                "schema_version": 2,
+                "fetch_time": "2026-12-20T10:00:00+08:00",
+                "articles": [
+                    {"rank": 1, "id": 1, "title": "A", "url": "https://example.com/a",
+                     "hn_url": "https://news.ycombinator.com/item?id=1", "score": 10, "by": "u",
+                     "descendants": 0, "article_body": "x", "body_status": "ok", "comments": []},
+                    {"rank": 2, "id": 2, "title": "B", "url": "https://example.com/b",
+                     "hn_url": "https://news.ycombinator.com/item?id=2", "score": 5, "by": "v",
+                     "descendants": 0, "article_body": "y", "body_status": "ok", "comments": []},
+                ],
+            }
+            common.write_json(run_dir / common.DATA_FILE, data)
+            cfg_path = root / "config.json"
+            cfg_path.write_text(json.dumps({"data_dir": str(root), "summarizer": "agent"}), encoding="utf-8")
+            base = [sys.executable, "-B", str(SCRIPTS / "pipeline.py"), "--config", str(cfg_path),
+                    "--run-dir", str(run_dir), "--no-screenshot"]
+
+            paused = subprocess.run(base, capture_output=True, text=True)
+            self.assertEqual(paused.returncode, 4, paused.stderr)
+            self.assertEqual(json.loads(paused.stdout.strip().splitlines()[-1])["status"], "awaiting_summaries")
+
+            # Agent writes only one of two summaries -> render must refuse and name the missing id
+            common.write_json(run_dir / common.SUMMARIES_FILE, [
+                {"id": 1, "title_zh": "甲", "summary": "摘要甲", "comments_summary": []},
+            ])
+            incomplete = subprocess.run(base + ["--from", "render"], capture_output=True, text=True)
+            self.assertEqual(incomplete.returncode, 1)
+            self.assertIn("no summary for story ids [2]", incomplete.stderr)
+
+            common.write_json(run_dir / common.SUMMARIES_FILE, [
+                {"id": 1, "title_zh": "甲", "summary": "摘要甲", "comments_summary": []},
+                {"id": 2, "title_zh": "乙", "summary": "摘要乙", "comments_summary": ["观点"]},
+            ])
+            done = subprocess.run(base + ["--from", "render"], capture_output=True, text=True)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertTrue((run_dir / common.HTML_FILE).exists())
+
+
 class ContractTests(unittest.TestCase):
     def test_no_gateway_publishing_or_private_coupling(self) -> None:
         files = [
             ROOT / "SKILL.md",
-            ROOT / "config.example.toml",
+            ROOT / "assets" / "config.example.json",
             *sorted((ROOT / "references").glob("*.md")),
             *sorted((ROOT / "scripts").glob("*.py")),
         ]
-        for forbidden in ("Hermes", "hermes", "notepub", "dingzhihao", "/root/.hermes", "MEDIA:", "post_hook"):
+        for forbidden in ("Hermes", "hermes", "notepub", "dingzhihao", "/root/.hermes", "MEDIA:", "post_hook",
+                          "config.toml", "tomli", "templates/"):
             for path in files:
                 text = path.read_text(encoding="utf-8")
                 with self.subTest(forbidden=forbidden, file=str(path.relative_to(ROOT))):

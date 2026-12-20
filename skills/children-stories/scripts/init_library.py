@@ -14,6 +14,8 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+CONFIG_PATH = Path(__file__).resolve().parent.parent / "config.json"
+
 PROFILES = {
     "prenatal": {
         "label": "胎教 / 孕期朗读",
@@ -61,7 +63,8 @@ def main() -> int:
     parser.add_argument("--library-dir", required=True, help="target directory to create")
     parser.add_argument("--profile", choices=sorted(PROFILES), default="preschool", help="default audience profile")
     parser.add_argument("--name", help="human-readable library title")
-    parser.add_argument("--target-language", default="zh", help="target adaptation language (default: zh)")
+    parser.add_argument("--remember", action="store_true",
+                        help="also save this library as the default in the skill's config.json")
     args = parser.parse_args()
 
     base = Path(args.library_dir).expanduser().resolve()
@@ -84,7 +87,6 @@ def main() -> int:
         "version": 1,
         "name": args.name or f"儿童故事库（{preset['label']}）",
         "audience_profile": args.profile,
-        "target_language": args.target_language,
         "word_count_range": preset["word_count_range"],
         "reading_minutes": preset["reading_minutes"],
         "parent_note_heading": preset["parent_note_heading"],
@@ -102,15 +104,18 @@ def main() -> int:
         readme.write_text(
             f"# {library_meta['name']}\n\n"
             f"- 目标受众档位：`{args.profile}`（{preset['label']}）\n"
-            f"- 目标语言：`{args.target_language}`\n"
-            "- 下一步：先核验至少一个公版或开放授权来源版本，填入 `sources.json`（格式参考技能目录中的 `sources.example.json`），再运行技能的 `scripts/validate_library.py`。\n",
+            "- 下一步：先核验至少一个公版或开放授权来源版本，填入 `sources.json`（格式参考技能目录中的 `assets/sources.example.json`），再运行技能的 `scripts/validate_library.py`。\n",
             encoding="utf-8",
         )
+
+    if args.remember:
+        write_json(CONFIG_PATH, {"library_dir": str(base)})
 
     print(json.dumps({
         "status": "initialized",
         "library_dir": str(base),
         "audience_profile": args.profile,
+        "remembered_in": str(CONFIG_PATH) if args.remember else None,
         "next_step": "Add at least one verified_source entry to sources.json before running validate_library.py",
     }, ensure_ascii=False, indent=2))
     return 0

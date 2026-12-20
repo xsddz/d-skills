@@ -1,4 +1,13 @@
-"""Shared helpers: config loading, run directories, time handling, JSON IO."""
+"""Shared helpers: config loading, run directories, time handling, JSON IO.
+
+Configuration model (see references/configuration.md):
+- `config.json` in the skill directory holds the few per-machine settings collected
+  during first-use setup (data_dir, summarizer, timezone, title). It is optional:
+  without it every default applies and summaries are written by the agent.
+- Everything else is an internal default; power users may override any internal key
+  through the optional `advanced` object in config.json.
+- Per-run choices (how many stories, skip screenshot, ...) are CLI flags.
+"""
 
 from __future__ import annotations
 
@@ -11,14 +20,6 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Optional
 
-try:  # Python 3.11+
-    import tomllib  # type: ignore[import-not-found]
-except ModuleNotFoundError:  # pragma: no cover - Python 3.9 / 3.10
-    try:
-        import tomli as tomllib  # type: ignore[no-redef]
-    except ModuleNotFoundError:
-        tomllib = None  # type: ignore[assignment]
-
 try:
     from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 except ModuleNotFoundError:  # pragma: no cover
@@ -26,12 +27,9 @@ except ModuleNotFoundError:  # pragma: no cover
     ZoneInfoNotFoundError = Exception  # type: ignore[assignment,misc]
 
 SKILL_DIR = Path(__file__).resolve().parent.parent
-TEMPLATES_DIR = SKILL_DIR / "templates"
-_XDG_CONFIG = Path(os.environ.get("XDG_CONFIG_HOME", "~/.config")).expanduser()
-USER_CONFIG_PATH = _XDG_CONFIG / "hn-daily-report" / "config.toml"
-LOCAL_CONFIG_PATH = SKILL_DIR / "config.toml"
-CONFIG_ENV = "HN_DAILY_CONFIG"
-OUTPUT_ENV = "HN_DAILY_OUTPUT"
+ASSETS_DIR = SKILL_DIR / "assets"
+CONFIG_PATH = SKILL_DIR / "config.json"
+SUMMARIZERS = ("agent", "command", "openai")
 
 RUN_DIR_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}-\d{6}$")
 
@@ -46,7 +44,7 @@ MANIFEST_FILE = "run.json"
 
 DEFAULT_CONFIG: dict[str, Any] = {
     "llm": {
-        "backend": "command",  # command | openai
+        "backend": "agent",  # agent | command | openai
         "timeout_seconds": 300,
         "parallel_workers": 2,
         "max_retries": 2,
@@ -146,36 +144,49 @@ def deep_merge(base: dict, override: dict) -> dict:
     return result
 
 
-def load_toml(path: Path) -> dict:
-    if tomllib is None:
-        raise RuntimeError("Python < 3.11 needs the 'tomli' package to read TOML config: pip install tomli")
-    with path.open("rb") as handle:
-        return tomllib.load(handle)
+def load_user_config(path: Path) -> dict:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise RuntimeError(f"invalid config file {path}: {exc}") from exc
+    if not isinstance(data, dict):
+        raise RuntimeError(f"config file {path} must contain a JSON object")
+    return data
 
 
-def resolve_config_path(cli_path: Optional[str] = None) -> Optional[Path]:
-    """--config > $HN_DAILY_CONFIG > ~/.config/hn-daily-report/config.toml > <skill>/config.toml."""
+def apply_user_config(user: dict) -> dict:
+    """Map the small user-facing config.json onto the internal defaults."""
+    config = copy.deepcopy(DEFAULT_CONFIG)
+    if user.get("data_dir"):
+        config["output"]["root"] = str(user["data_dir"])
+    if user.get("timezone"):
+        config["report"]["timezone"] = str(user["timezone"])
+    if user.get("title"):
+        config["report"]["title"] = str(user["title"])
+    summarizer = user.get("summarizer", "agent")
+    if summarizer not in SUMMARIZERS:
+        raise RuntimeError(f"config.json summarizer must be one of {list(SUMMARIZERS)}, got {summarizer!r}")
+    config["llm"]["backend"] = summarizer
+    if user.get("command"):
+        config["llm"]["command"]["argv"] = user["command"]
+    if isinstance(user.get("openai"), dict):
+        config["llm"]["openai"] = deep_merge(config["llm"]["openai"], user["openai"])
+    if isinstance(user.get("advanced"), dict):
+        config = deep_merge(config, user["advanced"])
+    return config
+
+
+def load_config(cli_path: Optional[str] = None) -> tuple[dict, Optional[Path]]:
+    """--config <file> > <skill>/config.json > built-in defaults (agent writes summaries)."""
     if cli_path:
         path = Path(cli_path).expanduser()
         if not path.is_file():
             raise FileNotFoundError(f"config file not found: {path}")
-        return path
-    env_path = os.environ.get(CONFIG_ENV)
-    if env_path:
-        path = Path(env_path).expanduser()
-        if not path.is_file():
-            raise FileNotFoundError(f"${CONFIG_ENV} points to a missing file: {path}")
-        return path
-    for candidate in (USER_CONFIG_PATH, LOCAL_CONFIG_PATH):
-        if candidate.is_file():
-            return candidate
-    return None
-
-
-def load_config(cli_path: Optional[str] = None) -> tuple[dict, Optional[Path]]:
-    path = resolve_config_path(cli_path)
-    user = load_toml(path) if path else {}
-    return deep_merge(DEFAULT_CONFIG, user), path
+    elif CONFIG_PATH.is_file():
+        path = CONFIG_PATH
+    else:
+        return copy.deepcopy(DEFAULT_CONFIG), None
+    return apply_user_config(load_user_config(path)), path
 
 
 # ---------------------------------------------------------------- time
@@ -226,7 +237,7 @@ def run_stamp(dt: datetime) -> str:
 # ---------------------------------------------------------------- paths
 
 def resolve_output_root(config: dict, cli_root: Optional[str] = None) -> Path:
-    raw = cli_root or os.environ.get(OUTPUT_ENV) or config["output"].get("root") or "~/hn-daily"
+    raw = cli_root or config["output"].get("root") or "~/hn-daily"
     return Path(raw).expanduser().resolve()
 
 
@@ -261,7 +272,7 @@ def template_path(config: dict) -> Path:
         if not path.is_absolute():
             path = SKILL_DIR / path
         return path
-    return TEMPLATES_DIR / "newspaper.html"
+    return ASSETS_DIR / "newspaper.html"
 
 
 # ---------------------------------------------------------------- json io
@@ -278,5 +289,5 @@ def write_json(path: Path, payload: Any, indent: Optional[int] = 2) -> None:
 
 
 def add_common_args(parser) -> None:
-    parser.add_argument("--config", help="config TOML path (default: lookup chain, see references/configuration.md)")
+    parser.add_argument("--config", help="config.json path (default: <skill>/config.json if present, else built-in defaults)")
     parser.add_argument("--run-dir", required=True, help="run directory that holds hn_data.json etc.")
