@@ -22,8 +22,8 @@ description: "公版/开放授权儿童故事甄选、忠实翻译与分龄朗�
 
 ## 两种使用模式
 
-- **模式 A｜故事库长期运维（默认主力）**：维护独立的故事库目录（含 `library.json`、`sources.json`、`queue.json`、`manifest.json`、`raw/`、`adapted/`）。首次建库运行 `python3 scripts/init_library.py --library-dir <dir> --profile <prenatal|toddler|preschool|early-reader>` 并手工核验填入来源。
-- **模式 B｜单篇即时改编（无库）**：用户直接给出某篇公版故事正文、明确公版链接或篇名，并指定年龄档位（未指定时先确认或说明采用的档位）——可不建三层台账，但**同样必须完整执行**「版权核查 → 完整忠实译文 → 提取 7 项故事不变量 → 适配资格判断 → 忠实朗读版 → 四方复核」，并明确告知用户产出位置（直接对话输出或写入指定文件）。
+- **模式 A｜故事库长期运维（默认主力）**：维护独立的故事库目录（含 `library.json`、`sources.json`、`queue.json`、`manifest.json`、`raw/`、`adapted/`）。首次建库运行 `python3 scripts/init_library.py --library-dir <dir> --profile <prenatal|toddler|preschool|early-reader|custom>` 并手工核验填入来源。
+- **模式 B｜单篇即时改编（无库）**：用户直接给出某篇公版故事正文、明确公版链接或篇名，并指定年龄档位（未指定时先确认或说明采用的档位）——可不建三层台账，但**同样必须完整执行**「版权核查 → 完整忠实译文 → 提取 7 项故事不变量 → 适配资格判断 → 忠实朗读版 → 四方复核」。默认在回复中交付忠实朗读版及简要来源与版权说明；忠实译文与 7 项不变量用于内部复核，或按用户需要一并输出/写入指定文件。
 
 ## 不可偏移的原则
 
@@ -69,9 +69,9 @@ python3 scripts/validate_library.py --library-dir <dir> --check-files --check-re
 （若已配置 `$CHILDREN_STORIES_LIBRARY` 或 `~/.config/children-stories/config.toml` 的 `[library].dir`，可省略 `--library-dir`。）
 
 该脚本：
-- 读取并验证 `library.json`（可选，兼容无该文件的旧库）、`sources.json`、`manifest.json`、`queue.json`
+- 读取并验证 `library.json`、`sources.json`、`manifest.json`、`queue.json`
 - 检查未知来源、重复 `story_key`、已处理故事仍在队列、缺失正文文件与来源端点可达性
-- 仅在标准输出返回摘要、`next_candidate`、`next_source_to_inspect`、来源统计、警告和错误；**不写入任何项目文件，不另存派生预览**
+- 仅在标准输出返回摘要、`in_progress_stories`、`next_candidate`、`next_source_to_inspect`、来源统计、警告和错误；**不写入任何项目文件，不另存派生预览**
 - 绝不扫描书架、内置种子故事或修改正式 JSON
 
 脚本非零退出时先报告错误并停止任何内容写入；绝不用空数据覆盖正式文件。
@@ -79,7 +79,7 @@ python3 scripts/validate_library.py --library-dir <dir> --check-files --check-re
 ### 2. 来源巡检与总配额边界
 
 1. 确定本次**处理总配额**：用户未指定时为 1 篇，指定 N 篇时为 N 篇。
-2. `queue.json` 中已有候选按 `priority` 降序优先占用处理配额，逐篇串行处理。
+2. **断点续跑优先**：若 `in_progress_stories` 非空（上次中途中断的 `raw_collected` / `translated_draft` / `adapted_draft` 等），先将其顺序收尾至 `adaptation_verified`，再消费 `queue.json`；既有未完成项与 `queue.json` 候选按优先级共同占用本次处理配额，逐篇串行处理。
 3. 同时读取脚本输出的 `next_source_to_inspect`，打开该来源具体正文，完成至少一篇未处理新故事检查。**这是来源维护动作，不自动增加处理配额。**
 4. 在目录或正文中定位一篇边界清晰、完整独立的故事，生成 `story_key` 并对照 `manifest.json` 与 `queue.json`；已存在则找下一篇。
 5. 阅读全文后再判断，不凭标题关键词判断：
@@ -98,14 +98,14 @@ python3 scripts/validate_library.py --library-dir <dir> --check-files --check-re
 
 ## 单篇串行处理（8 步）
 
-1. **锁定来源**：复核版本与授权证据；将候选从 `queue.json` 移入 `manifest.json`，状态置为 `license_verified`。
+1. **锁定来源**：复核版本与授权证据；将候选**同步从 `queue.json` 移除并写入 `manifest.json`**（不得同时留在两处），状态置为 `license_verified`。
 2. **保存完整原文**：写入 `raw/<slug>.<source-lang>.md`，保持原文标题、段落、对话与结构不变；frontmatter 字段与真实 UTC 时间戳格式见 [references/data-contract.md](references/data-contract.md)。
-3. **完整忠实翻译**：非中文原文在同一上下文逐段译至 `raw/<slug>.zh.md`（不提前柔化、不删冲突、不改结局、不补寓意），逐段对照原文排除漏译、错译、增译与意义漂移后，再将 `translation_status` 从 `draft` 改为 `verified`。中文原文不复制第二份译文，记录 `translation_status: not_applicable_source_zh`。
+3. **完整忠实翻译**：非目标语言（默认 `zh`）原文在同一上下文逐段译至 `raw/<slug>.<target-lang>.md`（默认 `raw/<slug>.zh.md`，不提前柔化、不删冲突、不改结局、不补寓意），逐段对照原文排除漏译、错译、增译与意义漂移后，再将 `translation_status` 从 `draft` 改为 `verified`。原文已是目标语言时不复制第二份译文，记录 `translation_status: not_applicable_same_language`。
 4. **提取 7 项故事不变量**：记录 `protagonists`、`central_conflict`、`key_events`、`causal_chain`、`ending`、`meaning`、`original_tone`（库模式写入 `manifest.json`，不塞进正文）。
 5. **二次适配资格判断**：确认 7 项不变量能否在目标受众档位中全部保留；不能则记 `blocked_unsuitable_for_audience` 停止，可以则推进为 `adaptation_eligible`。
-6. **编写忠实朗读版**：按 [references/audience-profiles.md](references/audience-profiles.md) 的对应档位字数、语速与措辞标准写入 `adapted/<slug>.zh.md`。正文只讲故事，不写导读或直白说教；朗读提示或延伸提问仅放文末小批注区（1–3 句），不替代正文、不改写原作寓意。
+6. **编写忠实朗读版**：按 [references/audience-profiles.md](references/audience-profiles.md) 的对应档位字数、语速与措辞标准写入 `adapted/<slug>.<target-lang>.md`（默认 `adapted/<slug>.zh.md`）。正文只讲故事，不写导读或直白说教；朗读提示或延伸提问仅放文末小批注区（1–3 句），不替代正文、不改写原作寓意。
 7. **四方复核**：同时对照（1）来源原文、（2）忠实译文、（3）7 项故事不变量、（4）朗读适配稿，逐项核验无漂移；不可只读适配稿自审。通过后状态推进为 `adaptation_verified`（未经用户确认不标 `reviewed`）。
-8. **收尾校验与读回**：库模式下更新 `manifest.json`、确保该项已从 `queue.json` 移除，再跑 `scripts/validate_library.py --library-dir <dir> --check-files` 确认全部一致，并读回内容文件与台账记录。
+8. **收尾校验与读回**：库模式下更新 `manifest.json` 最终状态与相对路径，再跑 `scripts/validate_library.py --library-dir <dir> --check-files` 确认全部一致，并读回内容文件与台账记录。
 
 ## 替换故事与重置语义
 
@@ -120,7 +120,7 @@ python3 scripts/validate_library.py --library-dir <dir> --check-files --check-re
 
 ### 重置语义
 
-仅在用户明确要求「重置故事库 / 清空记录从头采集」时执行，默认保留 `sources.json` 与 `library.json`，清空 `manifest.json`、`queue.json` 及 `raw/`、`adapted/` 中由本流程生成的文件。执行前必须列出受影响范围并等待确认；不要创建 `.bak`、`.invalid` 或平行目录，版本历史由 Git 负责。
+仅在用户明确要求「重置故事库 / 清空记录从头采集」时执行，默认保留 `sources.json` 与 `library.json`，清空 `manifest.json`、`queue.json` 及 `raw/`、`adapted/` 中由本流程生成的文件。执行前必须列出受影响范围并等待确认；不要创建 `.bak`、`.invalid` 或平行目录，如需回溯请依靠外部版本控制或备份。
 
 ## 工具纪律
 
@@ -132,4 +132,4 @@ python3 scripts/validate_library.py --library-dir <dir> --check-files --check-re
 
 - [references/audience-profiles.md](references/audience-profiles.md)：4 套分龄受众档位（胎教 / 0–3 岁 / 3–6 岁 / 6–10 岁）与改编边界
 - [references/data-contract.md](references/data-contract.md)：三层 JSON、Frontmatter 规范与状态机
-- [references/configuration.md](references/configuration.md)：本机配置 vs 库级配置分层与旧库兼容说明
+- [references/configuration.md](references/configuration.md)：本机配置 vs 库级配置分层与初始化步骤

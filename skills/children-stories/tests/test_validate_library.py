@@ -121,23 +121,11 @@ class LibraryValidationTests(unittest.TestCase):
         self.assertEqual(report["next_source_to_inspect"]["source_id"], "source-one")
         self.assertTrue(report["warnings"])
 
-    def test_legacy_library_without_library_json_still_validates(self) -> None:
+    def test_missing_library_json_fails_closed(self) -> None:
         (self.base / "library.json").unlink()
-        self.manifest["legacy-blocked"] = {
-            "id": "legacy-blocked",
-            "story_key": "source-one::legacy-blocked",
-            "title": "Too Scary",
-            "source_id": "source-one",
-            "status": "blocked_unsuitable_for_prenatal_adaptation",
-        }
-        write_json(self.base / "manifest.json", self.manifest)
-
         result = self.run_validate()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        report = json.loads(result.stdout)
-        self.assertIsNone(report["audience_profile"])
-        self.assertEqual(report["summary"]["ledger_blocked"], 1)
-        self.assertTrue(any("library.json" in w for w in report["warnings"]))
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("missing required file", result.stderr)
 
     def test_invalid_manifest_fails_closed_without_modifying_files(self) -> None:
         (self.base / "manifest.json").write_text("{ broken", encoding="utf-8")
@@ -178,6 +166,45 @@ class LibraryValidationTests(unittest.TestCase):
         report = json.loads(result.stdout)
         self.assertTrue(any("adapted_path not found" in e for e in report["errors"]))
 
+    def test_check_files_requires_paths_on_completed_story(self) -> None:
+        del self.manifest["finished-story"]["adapted_path"]
+        write_json(self.base / "manifest.json", self.manifest)
+        result = self.run_validate("--check-files")
+        self.assertEqual(result.returncode, 2)
+        report = json.loads(result.stdout)
+        self.assertTrue(any("missing required adapted_path" in e for e in report["errors"]))
+
+    def test_queue_id_collision_with_manifest_fails_closed(self) -> None:
+        self.queue["items"][0]["id"] = "finished-story"
+        write_json(self.base / "queue.json", self.queue)
+        result = self.run_validate()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("collides with existing manifest story id", result.stderr)
+
+    def test_in_progress_stories_are_surfaced(self) -> None:
+        self.manifest["half-done"] = {
+            "id": "half-done",
+            "story_key": "source-one::half-done",
+            "title": "Half Done",
+            "source_id": "source-one",
+            "status": "translated_draft",
+        }
+        write_json(self.base / "manifest.json", self.manifest)
+        result = self.run_validate()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertEqual(report["summary"]["ledger_in_progress"], 1)
+        self.assertEqual([s["id"] for s in report["in_progress_stories"]], ["half-done"])
+
+    def test_malformed_config_toml_fails_closed_as_json(self) -> None:
+        cfg = Path(self.temporary.name) / "broken.toml"
+        cfg.write_text('[library]\ndir = "unterminated\\x\n', encoding="utf-8")
+        result = self.run_validate("--config", str(cfg))
+        self.assertEqual(result.returncode, 1)
+        self.assertNotIn("Traceback", result.stderr)
+        err = json.loads(result.stderr)
+        self.assertIn("error", err)
+
     def test_config_toml_resolves_library_dir(self) -> None:
         zh_base = Path(self.temporary.name) / "睡前故事库"
         self.base.rename(zh_base)
@@ -208,6 +235,17 @@ class LibraryValidationTests(unittest.TestCase):
         self.assertIn("refusing to overwrite", r2.stderr)
         meta_after = json.loads((fresh / "library.json").read_text(encoding="utf-8"))
         self.assertEqual(meta_after["audience_profile"], "toddler")
+
+    def test_init_library_custom_profile(self) -> None:
+        custom = Path(self.temporary.name) / "custom-lib"
+        r = subprocess.run(
+            [sys.executable, str(INIT), "--library-dir", str(custom), "--profile", "custom"],
+            check=False, capture_output=True, text=True,
+        )
+        self.assertEqual(r.returncode, 0, r.stderr)
+        meta = json.loads((custom / "library.json").read_text(encoding="utf-8"))
+        self.assertEqual(meta["audience_profile"], "custom")
+        self.assertTrue(meta.get("audience_notes"))
 
 
 if __name__ == "__main__":

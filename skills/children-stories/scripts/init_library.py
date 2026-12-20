@@ -39,6 +39,12 @@ PROFILES = {
         "reading_minutes": [8, 15],
         "parent_note_heading": "共读与延伸提问",
     },
+    "custom": {
+        "label": "自定义受众档位",
+        "word_count_range": [800, 2000],
+        "reading_minutes": [4, 10],
+        "parent_note_heading": "给大人的朗读小批注",
+    },
 }
 
 
@@ -84,6 +90,8 @@ def main() -> int:
         "parent_note_heading": preset["parent_note_heading"],
         "created_at": now,
     }
+    if args.profile == "custom":
+        library_meta["audience_notes"] = "请在此填写目标听众、语气节奏与选材红线"
     write_json(base / "library.json", library_meta)
     write_json(base / "sources.json", {"version": 1, "sources": []})
     write_json(base / "manifest.json", {})

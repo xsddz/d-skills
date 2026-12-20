@@ -115,10 +115,6 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "keep_runs": 0,  # 0 = keep every run
         "update_latest_link": True,
     },
-    "archive": {
-        "dir": "",
-        "post_hook": "",
-    },
 }
 
 TIMEZONE_LABELS = {

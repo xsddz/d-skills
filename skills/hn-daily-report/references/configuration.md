@@ -79,6 +79,8 @@ strip_first_line = false
 env = { MY_MODEL = "fast" }
 ```
 
+任何支持从 stdin 读 prompt 并输出纯文本的本地或远端 CLI（例如 `di ask --no-session` 或经 SSH 调用远端无状态 CLI）均可直接填入 `argv`。
+
 ### 方式二：OpenAI 兼容 HTTP 接口（`backend = "openai"`）
 
 直接请求 `<base_url>/chat/completions`，无 CLI 启动冷开销，速度通常显著快于 CLI 后端。支持 OpenAI、DeepSeek、OpenRouter、Azure 代理、vLLM、LM Studio、Ollama（`/v1`）等兼容服务。
@@ -164,15 +166,3 @@ api_key_env = ""
 | `output` | `root` | `"~/hn-daily"` | 每次运行目录的父目录 |
 | `output` | `keep_runs` | `0` | `0` 保留全部历史；`>0` 仅保留最近 N 次运行 |
 | `output` | `update_latest_link` | `true` | 更新 `<root>/latest` 符号链接指向最新一次运行 |
-| `archive` | `dir` | `""` | 非空时将 `report.html` 复制为 `<dir>/<run_name>.html` |
-| `archive` | `post_hook` | `""` | 渲染完成后执行的 shell 命令（超时 120s，失败不中断主流程） |
-
-## `archive.post_hook` 环境变量
-
-配置 `[archive].post_hook` 后，命令执行时会注入以下环境变量，可用于对接笔记库同步、静态站点构建或消息推送：
-
-- `HN_DAILY_RUN_DIR`：本次运行目录绝对路径
-- `HN_DAILY_HTML`：`report.html` 路径
-- `HN_DAILY_MARKDOWN`：`report.md` 路径
-- `HN_DAILY_PNG`：`report.png` 路径（未截图时可能不存在）
-- `HN_DAILY_DATA`：`hn_data.json` 路径

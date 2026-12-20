@@ -5,17 +5,15 @@ Every run gets its own directory under the output root and keeps all artifacts:
 hn_data.json (raw stories + full bodies + full comment trees), summaries.json,
 topics.json, report.html, report.md, report.png and run.json (manifest).
 
-Progress goes to stderr. stdout ends with one `RESULT {...json...}` line; with
---emit-media-line a final `MEDIA:<png>` line is added for chat gateways that use it.
+Progress goes to stderr. stdout ends with one JSON line summarizing status,
+run_dir and produced file paths.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-import os
 import shutil
-import subprocess
 import sys
 import time
 from pathlib import Path
@@ -48,7 +46,6 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--workers", type=int, help="override llm.parallel_workers")
     parser.add_argument("--no-topics", action="store_true", help="skip topic extraction")
     parser.add_argument("--no-screenshot", action="store_true", help="skip the PNG screenshot")
-    parser.add_argument("--emit-media-line", action="store_true", help="print MEDIA:<png> as the very last stdout line")
     return parser.parse_args()
 
 
@@ -88,40 +85,6 @@ def prune_runs(root: Path, keep: int, current: Path) -> list[str]:
     if removed:
         log(f"🧹 pruned {len(removed)} old runs (output.keep_runs={keep})")
     return removed
-
-
-def archive(run_dir: Path, config: dict) -> dict:
-    cfg = config["archive"]
-    result: dict = {}
-    html_path = run_dir / HTML_FILE
-    if cfg.get("dir") and html_path.exists():
-        target_dir = Path(cfg["dir"]).expanduser()
-        try:
-            target_dir.mkdir(parents=True, exist_ok=True)
-            target = target_dir / f"{run_dir.name}.html"
-            shutil.copyfile(html_path, target)
-            result["archived_html"] = str(target)
-            log(f"📦 archived {target}")
-        except OSError as exc:
-            log(f"⚠️  archive failed: {exc}")
-    hook = cfg.get("post_hook")
-    if hook:
-        env = os.environ.copy()
-        env.update({
-            "HN_DAILY_RUN_DIR": str(run_dir),
-            "HN_DAILY_HTML": str(html_path),
-            "HN_DAILY_MARKDOWN": str(run_dir / MARKDOWN_FILE),
-            "HN_DAILY_PNG": str(run_dir / PNG_FILE),
-            "HN_DAILY_DATA": str(run_dir / DATA_FILE),
-        })
-        try:
-            proc = subprocess.run(hook, shell=True, env=env, capture_output=True, text=True, timeout=120)
-            result["post_hook_exit"] = proc.returncode
-            log(f"🔗 post_hook exit {proc.returncode}" + (f": {proc.stderr[:200]}" if proc.returncode else ""))
-        except subprocess.TimeoutExpired:
-            result["post_hook_exit"] = "timeout"
-            log("⚠️  post_hook timed out (120s)")
-    return result
 
 
 def main() -> int:
@@ -198,7 +161,6 @@ def main() -> int:
             write_json(run_dir / MANIFEST_FILE, manifest)
 
     if (run_dir / HTML_FILE).exists() and status != "failed":
-        manifest["archive"] = archive(run_dir, config)
         if config["output"].get("update_latest_link", True):
             update_latest_link(root, run_dir)
         manifest["pruned"] = prune_runs(root, int(config["output"].get("keep_runs", 0) or 0), run_dir)
@@ -214,8 +176,6 @@ def main() -> int:
 
     log(f"━━━ done: {status} ━━━")
     print(json.dumps({"status": status, "run_dir": str(run_dir), "files": files}, ensure_ascii=False))
-    if args.emit_media_line and "png" in files:
-        print(f"MEDIA:{files['png']}")
     return exit_code
 
 

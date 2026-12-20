@@ -22,7 +22,8 @@ class SkillContractTests(unittest.TestCase):
     def test_explicit_count_is_a_total_processing_quota(self) -> None:
         for phrase in (
             "处理总配额",
-            "优先占用处理配额",
+            "断点续跑优先",
+            "共同占用本次处理配额",
             "这是来源维护动作，不自动增加处理配额",
             "只加入 `queue.json`，留待下次处理",
             "不得为了自动检查把 N 篇变成 N+1 篇",
@@ -73,7 +74,16 @@ class SkillContractTests(unittest.TestCase):
             (ROOT / "references" / "data-contract.md").read_text(encoding="utf-8"),
             (ROOT / "references" / "configuration.md").read_text(encoding="utf-8"),
         ]
-        for forbidden in ("/root/notes", "/root/.hermes", "dingzhihao", "notepub", "public_base_url"):
+        for forbidden in (
+            "/root/notes",
+            "/root/.hermes",
+            "dingzhihao",
+            "notepub",
+            "public_base_url",
+            "prenatal-stories",
+            "blocked_unsuitable_for_prenatal_adaptation",
+            "not_applicable_source_zh",
+        ):
             for idx, doc in enumerate(docs):
                 with self.subTest(forbidden=forbidden, doc_index=idx):
                     self.assertNotIn(forbidden, doc)

@@ -3,16 +3,16 @@
   "sources": [
     {
       "id": "gutenberg-21",
-      "title": "Aesop's Fables",
+      "title": "Three Hundred Aesop's Fables",
       "author": "Aesop",
-      "translator": "V. S. Vernon Jones (example — verify exact edition before use)",
+      "translator": "George Fyler Townsend",
       "source_name": "Project Gutenberg",
       "catalog_url": "https://www.gutenberg.org/ebooks/21",
       "metadata_url": "https://www.gutenberg.org/ebooks/21",
       "text_url": "https://www.gutenberg.org/cache/epub/21/pg21.txt",
       "language": "en",
       "license": "Public Domain",
-      "license_evidence": "Project Gutenberg eBook #21 states public domain in the United States; verify edition details before collecting",
+      "license_evidence": "Project Gutenberg eBook #21 (Three hundred Aesop's fables, tr. George Fyler Townsend) header states public domain in the United States with no restrictions; verify local copyright law before reuse",
       "status": "verified_source"
     }
   ]

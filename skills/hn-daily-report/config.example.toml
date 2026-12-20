@@ -29,6 +29,7 @@ strip_first_line = false  # 仅当 CLI 把元信息打印在 stdout 第一行时
 # argv = ["gemini"]
 # argv = ["llm", "-m", "gpt-4o-mini"]
 # argv = ["ollama", "run", "qwen2.5:14b"]
+# argv = ["di", "ask", "--no-session"]
 
 [llm.openai]
 # backend = "openai" 时生效。适用于 OpenAI、DeepSeek、OpenRouter、vLLM、Ollama(/v1) 等兼容接口
@@ -86,7 +87,3 @@ timeout_seconds = 180
 root = "~/hn-daily"          # 每次运行在其下创建 YYYY-MM-DD-HHMMSS/ 目录，并更新 latest 链接
 keep_runs = 0                # 0 = 保留全部历史；>0 只保留最近 N 次
 update_latest_link = true
-
-[archive]
-dir = ""                     # 非空时把 report.html 额外复制到此目录（<run 名>.html）
-post_hook = ""               # 成功后执行的 shell 命令；可用环境变量见 references/configuration.md

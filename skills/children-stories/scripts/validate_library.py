@@ -2,7 +2,7 @@
 """Read-only, fail-closed validator for a children-stories library.
 
 Responsibilities of the data files:
-- library.json (optional): library metadata & default audience profile
+- library.json: library metadata & default audience profile
 - sources.json: verified public-domain / open-license source editions
 - queue.json: story-level candidates waiting to be processed
 - manifest.json: permanent ledger of all judged / processed stories
@@ -40,20 +40,21 @@ LIBRARY_ENV = "CHILDREN_STORIES_LIBRARY"
 
 ALLOWED_QUEUE_STATUSES = {"candidate", "fetch_failed"}
 BUILTIN_PROFILES = {"prenatal", "toddler", "preschool", "early-reader", "custom"}
-ALLOWED_MANIFEST_STATUSES = {
-    "blocked_license_unclear",
-    "blocked_incomplete_source_text",
-    "blocked_unsuitable_for_audience",
-    "blocked_unsuitable_for_prenatal_adaptation",  # legacy compatibility
+COMPLETED_MANIFEST_STATUSES = {"adaptation_verified", "reviewed"}
+IN_PROGRESS_MANIFEST_STATUSES = {
     "license_verified",
     "raw_collected",
     "translated_draft",
     "translation_verified",
     "adaptation_eligible",
     "adapted_draft",
-    "adaptation_verified",
-    "reviewed",
-    "published",  # legacy compatibility for pre-existing libraries
+}
+ALLOWED_MANIFEST_STATUSES = {
+    "blocked_license_unclear",
+    "blocked_incomplete_source_text",
+    "blocked_unsuitable_for_audience",
+    *IN_PROGRESS_MANIFEST_STATUSES,
+    *COMPLETED_MANIFEST_STATUSES,
 }
 
 
@@ -110,10 +111,13 @@ def _parse_minimal_toml(text: str) -> dict[str, Any]:
 
 
 def load_toml(path: Path) -> dict[str, Any]:
-    if tomllib is not None:
-        with path.open("rb") as handle:
-            return tomllib.load(handle)
-    return _parse_minimal_toml(path.read_text(encoding="utf-8"))
+    try:
+        if tomllib is not None:
+            with path.open("rb") as handle:
+                return tomllib.load(handle)
+        return _parse_minimal_toml(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, ValueError, json.JSONDecodeError) as exc:
+        raise StateError(f"invalid TOML config {path}: {exc}") from exc
 
 
 def resolve_config_path(cli_path: Optional[str]) -> Optional[Path]:
@@ -167,9 +171,7 @@ def nonempty_string(value: Any, field: str, location: str) -> str:
     return value.strip()
 
 
-def validate_library_meta(path: Path) -> tuple[Optional[dict[str, Any]], list[str]]:
-    if not path.exists():
-        return None, ["library.json not present (legacy layout); audience_profile is unspecified"]
+def validate_library_meta(path: Path) -> tuple[dict[str, Any], list[str]]:
     data = load_json(path)
     if not isinstance(data, dict):
         raise StateError("library.json must be an object")
@@ -177,6 +179,8 @@ def validate_library_meta(path: Path) -> tuple[Optional[dict[str, Any]], list[st
     warnings: list[str] = []
     if profile not in BUILTIN_PROFILES:
         warnings.append(f"library.json.audience_profile {profile!r} is not a built-in profile ({sorted(BUILTIN_PROFILES)})")
+    if profile == "custom" and not (isinstance(data.get("audience_notes"), str) and data["audience_notes"].strip()):
+        warnings.append("library.json uses audience_profile='custom' without non-empty audience_notes")
     target_lang = data.get("target_language", "zh")
     nonempty_string(target_lang, "target_language", "library.json")
     return data, warnings
@@ -197,10 +201,10 @@ def validate_sources(data: Any) -> tuple[list[dict[str, Any]], dict[str, dict[st
             raise StateError(f"{location} must be an object")
         for field in required:
             nonempty_string(source.get(field), field, location)
-        source_id = str(source["id"])
+        source_id = nonempty_string(source.get("id"), "id", location)
         if source_id in by_id:
             raise StateError(f"duplicate source id: {source_id}")
-        if source["status"] != "verified_source":
+        if nonempty_string(source.get("status"), "status", location) != "verified_source":
             raise StateError(f"{location}.status must be verified_source before collection")
         by_id[source_id] = source
     return sources, by_id
@@ -239,6 +243,7 @@ def validate_manifest(
 def validate_queue(
     data: Any,
     sources_by_id: dict[str, dict[str, Any]],
+    manifest_ids: set[str],
     manifest_story_keys: set[str],
 ) -> tuple[dict[str, Any], list[dict[str, Any]], set[str]]:
     if not isinstance(data, dict):
@@ -256,6 +261,11 @@ def validate_queue(
         item_id = nonempty_string(item.get("id"), "id", location)
         if item_id in ids:
             raise StateError(f"duplicate queue id: {item_id}")
+        if item_id in manifest_ids:
+            raise StateError(
+                f"queue id collides with existing manifest story id: {item_id}; "
+                "use a distinct id or remove the already-processed item from queue"
+            )
         ids.add(item_id)
 
         source_id = nonempty_string(item.get("source_id"), "source_id", location)
@@ -284,11 +294,16 @@ def validate_queue(
 
 
 def check_manifest_files(base: Path, manifest: dict[str, dict[str, Any]]) -> list[str]:
-    """Verify relative content paths referenced by non-blocked manifest entries exist on disk."""
+    """Verify content paths referenced by manifest entries exist and stay inside base."""
     missing: list[str] = []
     for story_id, item in manifest.items():
-        if str(item.get("status", "")).startswith("blocked_"):
+        status = str(item.get("status", ""))
+        if status.startswith("blocked_"):
             continue
+        if status in COMPLETED_MANIFEST_STATUSES:
+            for req_field in ("raw_path", "adapted_path"):
+                if not item.get(req_field):
+                    missing.append(f"{story_id} ({status}) is missing required {req_field}")
         for field in ("raw_path", "translation_path", "adapted_path"):
             rel = item.get(field)
             if not rel:
@@ -305,16 +320,28 @@ def check_manifest_files(base: Path, manifest: dict[str, dict[str, Any]]) -> lis
 
 
 def check_url(url: str, timeout: int) -> tuple[bool, str]:
-    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Range": "bytes=0-1023"})
-    try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            status = getattr(response, "status", 200)
-            if not 200 <= status < 400:
-                return False, f"HTTP {status}"
-            response.read(1024)
-            return True, f"HTTP {status}"
-    except (urllib.error.URLError, TimeoutError, OSError) as exc:
-        return False, str(exc)
+    headers_attempts = (
+        {"User-Agent": USER_AGENT, "Range": "bytes=0-1023"},
+        {"User-Agent": USER_AGENT},
+    )
+    last_detail = ""
+    for index, headers in enumerate(headers_attempts):
+        request = urllib.request.Request(url, headers=headers)
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                status = getattr(response, "status", 200)
+                if not 200 <= status < 400:
+                    return False, f"HTTP {status}"
+                response.read(1024)
+                return True, f"HTTP {status}"
+        except urllib.error.HTTPError as exc:
+            last_detail = f"HTTP {exc.code}: {exc.reason}"
+            if exc.code == 416 and index == 0:
+                continue
+            return False, last_detail
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            return False, str(exc)
+    return False, last_detail
 
 
 # ---------------------------------------------------------------- summary
@@ -354,8 +381,25 @@ def calculated_summary(
         "queue_fetch_failed": sum(1 for item in queue_items if item.get("status") == "fetch_failed"),
         "ledger_stories": len(manifest),
         "ledger_blocked": sum(c for s, c in status_counts.items() if s.startswith("blocked_")),
-        "ledger_verified": sum(status_counts.get(s, 0) for s in ("adaptation_verified", "reviewed", "published")),
+        "ledger_in_progress": sum(status_counts.get(s, 0) for s in IN_PROGRESS_MANIFEST_STATUSES),
+        "ledger_verified": sum(status_counts.get(s, 0) for s in COMPLETED_MANIFEST_STATUSES),
     }
+
+
+def list_in_progress(manifest: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    items = [
+        {
+            "id": item["id"],
+            "story_key": item["story_key"],
+            "title": item.get("title", ""),
+            "source_id": item["source_id"],
+            "status": item["status"],
+        }
+        for item in manifest.values()
+        if str(item.get("status", "")) in IN_PROGRESS_MANIFEST_STATUSES
+    ]
+    items.sort(key=lambda item: item["id"])
+    return items
 
 
 def choose_next(
@@ -391,10 +435,13 @@ def main() -> int:
 
         sources, sources_by_id = validate_sources(load_json(sources_path))
         manifest, manifest_story_keys, manifest_warnings = validate_manifest(load_json(manifest_path), sources_by_id)
-        queue, queue_items, queue_story_keys = validate_queue(load_json(queue_path), sources_by_id, manifest_story_keys)
+        queue, queue_items, queue_story_keys = validate_queue(
+            load_json(queue_path), sources_by_id, set(manifest.keys()), manifest_story_keys
+        )
 
         stats = source_statistics(sources, manifest, queue_items)
         summary = calculated_summary(sources, manifest, queue_items)
+        in_progress = list_in_progress(manifest)
         next_candidate, next_source = choose_next(stats, queue_items)
 
         warnings = [*meta_warnings, *manifest_warnings]
@@ -427,16 +474,17 @@ def main() -> int:
         result = {
             "library_dir": str(base),
             "config_file": str(config_path) if config_path else None,
-            "audience_profile": (library_meta or {}).get("audience_profile"),
-            "target_language": (library_meta or {}).get("target_language", "zh"),
+            "audience_profile": library_meta.get("audience_profile"),
+            "target_language": library_meta.get("target_language", "zh"),
             "files": {
-                "library": str(base / "library.json") if library_meta is not None else None,
+                "library": str(base / "library.json"),
                 "sources": str(sources_path),
                 "manifest": str(manifest_path),
                 "queue": str(queue_path),
             },
             "summary": summary,
             "known_story_keys": len(manifest_story_keys | queue_story_keys),
+            "in_progress_stories": in_progress,
             "next_candidate": next_candidate,
             "next_source_to_inspect": next_source,
             "source_stats": stats,

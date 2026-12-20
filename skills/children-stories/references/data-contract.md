@@ -1,6 +1,6 @@
 # 数据契约与状态模型
 
-## 1. `library.json`（库级配置，随故事库提交）
+## 1. `library.json`（库级配置，必备）
 
 ```json
 {
@@ -16,7 +16,6 @@
 ```
 
 - `audience_profile`：`prenatal` | `toddler` | `preschool` | `early-reader` | `custom`
-- 旧版未创建 `library.json` 的故事库（如既有 `prenatal-stories`）仍可通过 `validate_library.py` 校验（脚本会输出提示性 warning，不会报错中止）。
 
 ## 2. `sources.json`（来源版本注册表）
 
@@ -28,16 +27,16 @@
   "sources": [
     {
       "id": "gutenberg-21",
-      "title": "Aesop's Fables",
+      "title": "Three Hundred Aesop's Fables",
       "author": "Aesop",
-      "translator": "V. S. Vernon Jones",
+      "translator": "George Fyler Townsend",
       "source_name": "Project Gutenberg",
       "catalog_url": "https://www.gutenberg.org/ebooks/21",
       "metadata_url": "https://www.gutenberg.org/ebooks/21",
       "text_url": "https://www.gutenberg.org/cache/epub/21/pg21.txt",
       "language": "en",
       "license": "Public Domain",
-      "license_evidence": "具体版本公版声明链接或摘要",
+      "license_evidence": "Project Gutenberg eBook #21 头部声明该英译版属美国公版",
       "status": "verified_source"
     }
   ]
@@ -110,7 +109,7 @@
 
 - 阻塞项至少保留：`id`、`story_key`、`title`、`source_id`、`source_locator`、`status`（`blocked_*`）、`reason`、`audience_profile`（如适用）、`judged_at`。
 - `raw_path`、`translation_path`、`adapted_path` 统一使用相对 `<library-dir>` 的路径，便于 `validate_library.py --check-files` 校验，也便于故事库整体迁移。
-- 中文来源不生成第二份译文，`translation_status` 记为 `not_applicable_source_zh`，省略 `translation_path`。
+- 原文与目标语言一致时不生成第二份译文，`translation_status` 记为 `not_applicable_same_language`，省略 `translation_path`。
 
 ## 5. 状态机
 
@@ -118,7 +117,7 @@
 | --- | --- |
 | `blocked_license_unclear` | 版权不清或现代译本不可复用（不保存原文） |
 | `blocked_incomplete_source_text` | 原文残缺、节选或边界不清 |
-| `blocked_unsuitable_for_audience` | 保留不变量的前提下不适合目标受众档位（旧库 `blocked_unsuitable_for_prenatal_adaptation` 兼容识别） |
+| `blocked_unsuitable_for_audience` | 保留不变量的前提下不适合目标受众档位 |
 | `license_verified` | 已复核版本与授权并从队列移入台账 |
 | `raw_collected` | 已保存完整来源原文 |
 | `translated_draft` | 已完成初译，待逐段核验 |
@@ -127,8 +126,6 @@
 | `adapted_draft` | 已写出朗读适配初稿，待四方复核 |
 | `adaptation_verified` | 已通过四方复核（内容生产完成态） |
 | `reviewed` | 经用户明确审阅认可 |
-
-> 如读取带历史发布状态的旧库，校验脚本也会向后兼容 `published` 状态，但线上发布不属于本技能职责。
 
 ## 6. Markdown Frontmatter 规范
 
