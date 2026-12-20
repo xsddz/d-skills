@@ -12,7 +12,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
-from common import DATA_FILE, SUMMARIES_FILE, add_common_args, list_run_dirs, load_config, log, read_json, write_json
+from common import DATA_FILE, SUMMARIES_FILE, add_common_args, load_config, log, read_json, write_json
 from llm import call_json_with_retries, describe_backend
 
 PLACEHOLDER_PATTERNS = ("讨论较少", "暂无评论", "无评论", "无有价值")
@@ -46,27 +46,7 @@ def _fit_material(body: str, comments: list[dict], max_chars: int) -> tuple[str,
     return kept_body, kept, note
 
 
-def previous_titles(run_dir: Path) -> dict[int, str]:
-    """Memory: Chinese titles from the most recent earlier run, keyed by story id."""
-    for prev in reversed(list_run_dirs(run_dir.parent)):
-        if prev.name >= run_dir.name:
-            continue
-        path = prev / SUMMARIES_FILE
-        if not path.exists():
-            continue
-        try:
-            return {
-                int(s["id"]): s["title_zh"]
-                for s in read_json(path)
-                if isinstance(s, dict) and not s.get("failed") and s.get("title_zh")
-            }
-        except Exception:  # noqa: BLE001 - memory is best-effort
-            return {}
-    return {}
-
-
-def build_prompt(article: dict, summary_chars: int, comments_count: int, max_chars: int,
-                 previous_title: str = "") -> str:
+def build_prompt(article: dict, summary_chars: int, comments_count: int, max_chars: int) -> str:
     body = (article.get("article_body") or "").strip()
     body, comment_lines, trim_note = _fit_material(body, article.get("comments") or [], max_chars)
     comments_text = "\n".join(comment_lines) if comment_lines else "（暂无评论）"
@@ -80,14 +60,11 @@ def build_prompt(article: dict, summary_chars: int, comments_count: int, max_cha
         body_hint = "标题和评论"
 
     example_items = ",\n".join(f'    "<评论要点 {i}，50 字以内>"' for i in range(1, comments_count + 1))
-    previous_line = (
-        f"【此前译名】{previous_title}（该帖此前已上榜；如仍准确请沿用，保持前后一致）\n" if previous_title else ""
-    )
     return f"""你是 Hacker News 中文报告编辑。下面是一篇文章的标题、链接、正文和社区评论，请生成结构化中文摘要。
 {trim_note}
 【文章 ID】{article['id']}
 【英文标题】{article.get('title', '')}
-{previous_line}【URL】{article.get('url', '')}
+【URL】{article.get('url', '')}
 
 {body_block}
 
@@ -167,13 +144,10 @@ def run(run_dir: Path, config: dict) -> dict:
     comments_count = int(cfg.get("comments_summary_count", 5))
     max_chars = int(cfg.get("max_prompt_chars", 0) or 0)
     workers = max(1, int(config["llm"].get("parallel_workers", 1)))
-    memory = previous_titles(run_dir)
-    log(f"{len(articles)} stories · workers={workers} · backend: {describe_backend(config)}"
-        f" · {sum(int(a['id']) in memory for a in articles)} seen in previous run", "summarize")
+    log(f"{len(articles)} stories · workers={workers} · backend: {describe_backend(config)}", "summarize")
 
     def one(article: dict) -> dict:
-        prompt = build_prompt(article, summary_chars, comments_count, max_chars,
-                              previous_title=memory.get(int(article["id"]), ""))
+        prompt = build_prompt(article, summary_chars, comments_count, max_chars)
         return call_json_with_retries(
             prompt, config, make_validator(article["id"], comments_count), label=f"story {article['id']}"
         )

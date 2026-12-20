@@ -259,25 +259,6 @@ class ConfigAndPipelineTests(unittest.TestCase):
             self.assertIn("AI command not found", result["error"])
             self.assertFalse((root / "data").exists(), "no run dir should be created when preflight fails")
 
-    def test_previous_run_titles_are_remembered(self) -> None:
-        import summarize as summarize_mod
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            old = root / "2026-12-19-160000"
-            common.write_json(old / common.SUMMARIES_FILE, [
-                {"id": 7, "title_zh": "昨日译名", "summary": "s", "comments_summary": []},
-                {"id": 8, "title_zh": "失败占位", "summary": "s", "comments_summary": [], "failed": True},
-            ])
-            new = root / "2026-12-20-160000"
-            new.mkdir()
-            memory = summarize_mod.previous_titles(new)
-            self.assertEqual(memory, {7: "昨日译名"})
-            prompt = summarize_mod.build_prompt(
-                {"id": 7, "title": "T", "url": "u", "article_body": "b", "comments": []},
-                250, 5, 0, previous_title=memory[7],
-            )
-            self.assertIn("【此前译名】昨日译名", prompt)
-
     def test_user_config_json_maps_onto_internal_defaults(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "config.json"

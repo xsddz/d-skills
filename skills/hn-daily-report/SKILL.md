@@ -57,8 +57,6 @@ python3 scripts/pipeline.py --run-dir latest --from render   # 复用已有数�
     └── run.json         各步骤状态、耗时、文件路径
 ```
 
-利用历史：生成摘要时会读取上一期 `summaries.json`，同一帖子再次上榜时把已有的 `title_zh` 作为参考传给 AI，保持译名一致（备选的 Agent 方式下由 Agent 自己对照上一期）。
-
 ## 单帖深挖
 
 用户指定日报中的某一帖（「第 3 条」「展开 XXX」）时，读结构化数据，不解析 HTML：
