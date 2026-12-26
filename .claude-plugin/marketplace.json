@@ -1,0 +1,25 @@
+{
+  "name": "d-skills",
+  "owner": {
+    "name": "xsddz"
+  },
+  "metadata": {
+    "description": "Reusable Agent Skills for daily news digests, children's stories, technical translation, Chinese writing, and classical Chinese translation",
+    "version": "1.0.0"
+  },
+  "plugins": [
+    {
+      "name": "d-skills",
+      "description": "Full collection of d-skills (hn-daily-report, children-stories, technical-article-translation, chinese-content-production, classical-chinese-translation)",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./skills/hn-daily-report",
+        "./skills/children-stories",
+        "./skills/technical-article-translation",
+        "./skills/chinese-content-production",
+        "./skills/classical-chinese-translation"
+      ]
+    }
+  ]
+}
