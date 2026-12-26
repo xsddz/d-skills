@@ -53,23 +53,21 @@ def normalize_plain(s: str) -> str:
             out.append(para)
             continue
 
-        # Pass 1: punct between word/CJK chars (no space)
-        para = re.sub(r"(\w|[" + CJK + r"]),(\w|[" + CJK + r"])", r"\1，\2", para)
-        para = re.sub(r"(\w|[" + CJK + r"]);(\w|[" + CJK + r"])", r"\1；\2", para)
-        para = re.sub(r"(\w|[" + CJK + r"]):(\w|[" + CJK + r"])", r"\1：\2", para)
-        para = re.sub(r"(\w|[" + CJK + r"])!(\w|[" + CJK + r"])", r"\1！\2", para)
-        para = re.sub(r"(\w|[" + CJK + r"])\?(\w|[" + CJK + r"])", r"\1？\2", para)
+        # Only convert ASCII punctuation when at least one adjacent character is
+        # CJK, so thousands separators (18,270), timestamps (20:05), ratios (1:1),
+        # and pure-ASCII sequences remain untouched.
+        for asc, full in ((",", "，"), (";", "；"), (":", "："), ("!", "！"), ("?", "？")):
+            esc = re.escape(asc)
+            para = re.sub(rf"([{CJK}]){esc}[ \t]*(\w|[{CJK}])", rf"\1{full}\2", para)
+            para = re.sub(rf"(\w){esc}[ \t]*([{CJK}])", rf"\1{full}\2", para)
+            para = re.sub(rf"([{CJK}]){esc}(?=\s|$)", rf"\1{full}", para)
 
-        # Pass 2: punct between word/CJK and a space-prefixed word/CJK
-        para = re.sub(r"(\w|[" + CJK + r"]), (\w|[" + CJK + r"])", r"\1，\2", para)
-        para = re.sub(r"(\w|[" + CJK + r"]); (\w|[" + CJK + r"])", r"\1；\2", para)
+        # Punct adjacent to bold markers in a CJK paragraph
+        para = re.sub(r"(\*\*),[ \t]*([" + CJK + r"])", r"\1，\2", para)
+        para = re.sub(r"(\*\*);[ \t]*([" + CJK + r"])", r"\1；\2", para)
+        para = re.sub(r"([" + CJK + r"]):\*\*", r"\1：**", para)
 
-        # Pass 3: punct adjacent to bold/italic markers in a CJK paragraph
-        para = re.sub(r"(\*\*),(\s|[" + CJK + r"])", r"\1，\2", para)
-        para = re.sub(r"(\*\*);(\s|[" + CJK + r"])", r"\1；\2", para)
-        para = re.sub(r"(\w):\*\*", r"\1：**", para)
-
-        # Pass 4: half-width parentheses surrounded by CJK
+        # Half-width parentheses surrounded by CJK
         para = re.sub(
             r"([" + CJK + r"])\(([^()]*?)\)([" + CJK + r"])",
             r"\1（\2）\3",

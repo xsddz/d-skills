@@ -166,16 +166,18 @@ class VerifySourceCodeBlocksTests(unittest.TestCase):
 
 
 class NormalizePunctTests(unittest.TestCase):
-    def test_normalizes_cjk_prose_while_protecting_code_links_and_frontmatter(self) -> None:
+    def test_normalizes_cjk_prose_while_protecting_code_links_numbers_and_times(self) -> None:
         raw = (
             '---\ntitle: "a: b, c"\n---\n\n'
             "这是测试,含 `a,b` 和 [链接](https://example.com/a,b) 以及说明(note)哦!\n\n"
+            "20:05 UTC 转出 18,270 枚 BTC，按 1:1 核验。\n\n"
             "```python\nx = [1, 2]\n```\n\n"
             "![图](https://example.com/a.png)\n"
         )
         out = normalize_chinese_punct.normalize(raw)
         self.assertIn('title: "a: b, c"', out)
-        self.assertIn("这是测试，含 `a,b` 和 [链接](https://example.com/a,b) 以及说明（note）哦!", out)
+        self.assertIn("这是测试，含 `a,b` 和 [链接](https://example.com/a,b) 以及说明（note）哦！", out)
+        self.assertIn("20:05 UTC 转出 18,270 枚 BTC，按 1:1 核验。", out)
         self.assertIn("x = [1, 2]", out)
         self.assertIn("![图](https://example.com/a.png)", out)
         self.assertEqual(out, normalize_chinese_punct.normalize(out))
