@@ -10,7 +10,7 @@
 | [children-stories](./skills/children-stories/SKILL.md) | 公版/开放授权儿童故事抓取、忠实翻译与分龄朗读改编（胎教、0–3 岁、3–6 岁、6–10 岁、自定义）；附带单源原文摘取与去重台账校验脚本，支持长期建库与单篇即时改编 | Python 3.9+（纯标准库） |
 | [technical-article-translation](./skills/technical-article-translation/SKILL.md) | 英文技术文章、博客、官方文档、X Article、X 推文抓取与忠实英译中（输出 `.en.md` + `.zh.md` 双文件结构镜像），并支持长篇学术论文单文件中文深度阐释；附带 X 解析、媒体审计、标点规范与结构/代码块校验脚本 | Python 3.9+（纯标准库）、`curl` |
 | [chinese-content-production](./skills/chinese-content-production/SKILL.md) | 非全文结构镜像类的独立中文文章写作、重构与审校：覆盖长文忠实浓缩、原帖与评论区评述，以及将多轮对话或技术/科普资料重构为面向冷读者的独立指南与概念讲解 | 无 |
-| [classical-chinese-translation](./skills/classical-chinese-translation/SKILL.md) | 文言文 → 现代中文忠实翻译、审校与改写：以文言原文为事实与语义基准，通过段落台账守住纪年、主语、因果与话语归属，支持单段即时处理与典籍系列配对文件（`.文.md` / `.白.md`） | 无 |
+| [classical-chinese-translation](./skills/classical-chinese-translation/SKILL.md) | 文言文 → 现代中文翻译、审校与改写：以文言原文为事实与语义基准，提供克制忠实（默认）与长篇历史叙事双文体档位，附带反伪翻译与精细搭配校对清单，支持单段即时处理与典籍系列配对文件（`.文.md` / `.白.md`） | 无 |
 
 ## 安装与使用
 
