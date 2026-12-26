@@ -1,24 +1,25 @@
 # 数据契约与状态模型
 
-## 1. `library.json`（库级属性，必备）
+## 1. `library.json`（库级属性）
 
 ```json
 {
   "version": 1,
-  "name": "睡前儿童故事库",
+  "name": "儿童故事库（3–6 岁睡前 / 亲子共读）",
   "audience_profile": "preschool",
   "word_count_range": [1000, 2200],
   "reading_minutes": [5, 10],
   "parent_note_heading": "给大人的朗读小批注",
-  "created_at": "2026-12-19T15:00:00Z"
+  "created_at": "2026-12-26T05:30:00Z"
 }
 ```
 
-- `audience_profile`：`prenatal` | `toddler` | `preschool` | `early-reader` | `custom`
+- `audience_profile` 必填：`prenatal` | `toddler` | `preschool` | `early-reader` | `custom`
+- `custom` 档位应补充非空 `audience_notes`（说明目标听众、语感与选材红线）。
 
-## 2. `sources.json`（来源版本注册表）
+## 2. `sources.json`（核验过的来源版本）
 
-每条记录表示一个**具体版本**（不是单篇故事）。只有新增或纠正来源版本时才修改它。
+每条记录表示一个**具体版本**（书目/合集级，不塞单篇故事）。
 
 ```json
 {
@@ -31,48 +32,23 @@
       "translator": "George Fyler Townsend",
       "source_name": "Project Gutenberg",
       "catalog_url": "https://www.gutenberg.org/ebooks/21",
-      "metadata_url": "https://www.gutenberg.org/ebooks/21",
       "text_url": "https://www.gutenberg.org/cache/epub/21/pg21.txt",
       "language": "en",
       "license": "Public Domain",
-      "license_evidence": "Project Gutenberg eBook #21 头部声明该英译版属美国公版",
+      "license_evidence": "Project Gutenberg eBook #21 文件头声明该英译版属美国公版",
       "status": "verified_source"
     }
   ]
 }
 ```
 
-必填非空字符串字段：`id`、`title`、`source_name`、`catalog_url`、`text_url`、`language`、`license`、`status`（必须为 `verified_source`）。
+必填非空字符串字段：`id`、`title`、`source_name`、`catalog_url`、`text_url`、`language`、`license`、`status`（必须为 `verified_source`）。可选：`author`、`translator`、`metadata_url`、`license_evidence`。
 
-## 3. `queue.json`（待处理单篇候选）
+## 3. `stories.json`（唯一去重台账）
 
-只存放已在某个来源正文中定位、经过初步筛查但尚未完成处理的**单篇故事**。允许状态：`candidate`、`fetch_failed`。
+以故事 `id`（即 `slug`）为键的对象；凡已处理、进行中或判断跳过的故事永久保留，防止重复劳动。
 
-```json
-{
-  "updated_at": "2026-12-19T15:10:00Z",
-  "items": [
-    {
-      "id": "crow-and-pitcher",
-      "story_key": "gutenberg-21::the-crow-and-the-pitcher",
-      "title": "The Crow and the Pitcher",
-      "source_id": "gutenberg-21",
-      "source_locator": "The Crow and the Pitcher",
-      "status": "candidate",
-      "priority": 30,
-      "reason": "完整短寓言，逻辑清晰，需阅读全文确认"
-    }
-  ]
-}
-```
-
-约束：
-- `story_key` 必须以 `<source_id>::` 开头，且不得与 `manifest.json` 或 `queue.json` 中其他项重复。
-- `priority` 为整数，越大越优先处理。
-
-## 4. `manifest.json`（永久台账）
-
-以故事 `id`（即 `slug`）为顶层键的对象；凡完成版权判断、内容判断或进入加工链的故事永久保留，阻塞项亦不删除。
+### 已完成（`status: "done"`）
 
 ```json
 {
@@ -83,90 +59,94 @@
     "title_zh": "乌鸦喝水",
     "source_id": "gutenberg-21",
     "source_locator": "The Crow and the Pitcher",
+    "source_language": "en",
     "audience_profile": "preschool",
-    "license": "Public Domain",
-    "license_url": "https://www.gutenberg.org/ebooks/21",
-    "status": "adaptation_verified",
-    "translation_status": "verified",
+    "status": "done",
     "raw_path": "raw/crow-and-pitcher.en.md",
     "translation_path": "raw/crow-and-pitcher.zh.md",
     "adapted_path": "adapted/crow-and-pitcher.zh.md",
-    "invariants": {
-      "protagonists": ["一只口渴的乌鸦"],
-      "central_conflict": "水罐口窄水位低，乌鸦够不到水",
-      "key_events": ["发现半罐水", "尝试直接喝失败", "逐颗衔石子投入罐中", "水位上升喝到水"],
-      "causal_chain": "耐心逐次投入石子使水位持续升高，最终解决困境",
-      "ending": "乌鸦顺利喝到水，解了渴",
-      "meaning": "遇到困难时动脑筋、一步步坚持，能找到解决办法",
-      "original_tone": "简明克制、注重观察与机智"
-    },
-    "fetched_at": "2026-12-19T15:12:00Z",
-    "updated_at": "2026-12-19T15:25:00Z"
+    "updated_at": "2026-12-26T05:40:00Z"
   }
 }
 ```
 
-- 阻塞项至少保留：`id`、`story_key`、`title`、`source_id`、`source_locator`、`status`（`blocked_*`）、`reason`、`audience_profile`（如适用）、`judged_at`。
-- `raw_path`、`translation_path`、`adapted_path` 统一使用相对 `<library-dir>` 的路径，便于 `validate_library.py --check-files` 校验，也便于故事库整体迁移。
-- 原文与目标语言一致时不生成第二份译文，`translation_status` 记为 `not_applicable_same_language`，省略 `translation_path`。
+- `story_key` 必须以 `<source_id>::` 开头，且全库唯一。
+- 路径字段统一使用相对 `<library_dir>` 的路径，便于整库迁移与校验。
+- 非中文原文（`source_language` 非 `zh` / `zh-*`）的 `done` 记录必须同时具备 `raw_path`、`translation_path`、`adapted_path`；中文原文省略 `translation_path`。
 
-## 5. 状态机
+### 进行中（`status: "in_progress"`）
 
-| 状态 | 含义 |
-| --- | --- |
-| `blocked_license_unclear` | 版权不清或现代译本不可复用（不保存原文） |
-| `blocked_incomplete_source_text` | 原文残缺、节选或边界不清 |
-| `blocked_unsuitable_for_audience` | 保留不变量的前提下不适合目标受众档位 |
-| `license_verified` | 已复核版本与授权并从队列移入台账 |
-| `raw_collected` | 已保存完整来源原文 |
-| `translated_draft` | 已完成初译，待逐段核验 |
-| `translation_verified` | 译文已逐段核验无漏译错译增译 |
-| `adaptation_eligible` | 抽出 7 项不变量并再次确认可适配 |
-| `adapted_draft` | 已写出朗读适配初稿，待四方复核 |
-| `adaptation_verified` | 已通过四方复核（内容生产完成态） |
-| `reviewed` | 经用户明确审阅认可 |
+中途暂停时使用（如已保存原文与译文，尚未写朗读版）；填已落盘的对应路径即可，下次优先续做。
 
-## 6. Markdown Frontmatter 规范
+### 已跳过（`status: "skipped"`）
 
-时间字段统一使用真实 UTC `YYYY-MM-DDTHH:MM:SSZ`；字段命名兼容常见静态站点与 Obsidian 等 Markdown 工具。
+```json
+{
+  "bluebeard": {
+    "id": "bluebeard",
+    "story_key": "gutenberg-29021::bluebeard",
+    "title": "Bluebeard",
+    "source_id": "gutenberg-29021",
+    "source_locator": "Bluebeard",
+    "audience_profile": "prenatal",
+    "status": "skipped",
+    "skip_reason": "unsuitable_for_audience",
+    "reason": "核心情节依赖杀妻与血腥密室，弱化即破坏原作主线",
+    "updated_at": "2026-12-26T05:45:00Z"
+  }
+}
+```
 
-### 来源原文（`raw/<slug>.<source-lang>.md`）
+- `skip_reason` 必填，取值为：`license_unclear`（版权不清或现代译本）| `incomplete_text`（文本残缺/节选）| `unsuitable_for_audience`（不适龄）。
+- `reason` 必填，简明说明判断依据。
+- `skipped` 条目**不得保留** `raw_path`、`translation_path`、`adapted_path`，磁盘上也不得遗留对应正文文件。
+
+## 4. Markdown Frontmatter 规范
+
+### 原文（`raw/<slug>.<lang>.md`）
+
+由 `scripts/fetch_source.py extract` 自动生成：
 
 ```yaml
 ---
-title: "来源内单篇标题"
-description: "一句话摘要（可选）"
-author: ""
-source_url: "目录页 URL"
-fetched_at: "YYYY-MM-DDTHH:MM:SSZ"
-updated_at: "YYYY-MM-DDTHH:MM:SSZ"
-language: "en"
-source_work_title: "作品集标题"
-source_story_title: "来源内单篇标题"
-source_text_url: "正文 URL"
-source_locator: "篇名、章节或稳定定位"
-source_name: "来源平台"
-source_translator: ""
+title: "The Crow and the Pitcher"
+author: "Aesop"
+translator: "George Fyler Townsend"
+source_name: "Project Gutenberg"
+source_url: "https://www.gutenberg.org/ebooks/21"
+source_locator: "The Crow and the Pitcher"
 license: "Public Domain"
-license_url: "权利证据 URL"
-story_key: "<source_id>::<normalized-title>"
-status: "raw_collected"
+language: "en"
+story_key: "gutenberg-21::the-crow-and-the-pitcher"
 ---
 ```
 
-### 忠实译文（`raw/<slug>.zh.md`）
+### 忠实译文（`raw/<slug>.zh.md`，仅非中文原文）
 
-与原文保持同样追溯字段，调整：
-- `language: "zh"`
-- `raw_source_path: "raw/<slug>.<source-lang>.md"`
-- `translation_status: "verified"`（核验前为 `draft`）
-- `status: "translation_verified"`
+```yaml
+---
+title: "乌鸦喝水"
+source_title: "The Crow and the Pitcher"
+story_key: "gutenberg-21::the-crow-and-the-pitcher"
+raw_path: "raw/crow-and-pitcher.en.md"
+language: "zh"
+kind: "translation"
+---
+```
 
-### 朗读适配稿（`adapted/<slug>.zh.md`）
+### 朗读改编版（`adapted/<slug>.zh.md`）
 
-在追溯字段基础上增加：
-- `language: "zh"`
-- `audience_profile: "preschool"`（与 `library.json` 一致）
-- `raw_source_path: "raw/<slug>.<source-lang>.md"`
-- `translation_path: "raw/<slug>.zh.md"`（中文原版可省略）
-- `status: "adaptation_verified"`（经用户确认后可更新为 `reviewed`）
+```yaml
+---
+title: "乌鸦喝水"
+source_title: "The Crow and the Pitcher"
+story_key: "gutenberg-21::the-crow-and-the-pitcher"
+audience_profile: "preschool"
+raw_path: "raw/crow-and-pitcher.en.md"
+translation_path: "raw/crow-and-pitcher.zh.md"
+language: "zh"
+kind: "adapted"
+---
+```
+
+（中文原文省略 `translation_path`。）

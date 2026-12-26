@@ -5,11 +5,12 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
@@ -41,71 +42,61 @@ class LibraryValidationTests(unittest.TestCase):
             "version": 1,
             "sources": [
                 {
-                    "id": "source-one",
-                    "title": "Story Collection",
+                    "id": "source-en",
+                    "title": "English Fables",
                     "source_name": "Example Public Domain Library",
-                    "catalog_url": "https://example.invalid/catalog",
-                    "metadata_url": "https://example.invalid/metadata",
-                    "text_url": "https://example.invalid/text",
+                    "catalog_url": "https://example.invalid/en-catalog",
+                    "text_url": "https://example.invalid/en-text",
                     "language": "en",
                     "license": "Public Domain",
                     "status": "verified_source",
-                }
+                },
+                {
+                    "id": "source-zh",
+                    "title": "中文古籍寓言",
+                    "source_name": "Wikisource",
+                    "catalog_url": "https://example.invalid/zh-catalog",
+                    "text_url": "https://example.invalid/zh-text",
+                    "language": "zh",
+                    "license": "Public Domain",
+                    "status": "verified_source",
+                },
             ],
         }
         (self.base / "raw" / "finished-story.en.md").write_text("# Finished Story\n", encoding="utf-8")
         (self.base / "raw" / "finished-story.zh.md").write_text("# 完成的故事\n", encoding="utf-8")
         (self.base / "adapted" / "finished-story.zh.md").write_text("# 完成的故事（朗读版）\n", encoding="utf-8")
-        self.manifest = {
+        self.stories = {
             "finished-story": {
                 "id": "finished-story",
-                "story_key": "source-one::finished-story",
+                "story_key": "source-en::finished-story",
                 "title": "Finished Story",
-                "source_id": "source-one",
-                "status": "adaptation_verified",
+                "title_zh": "完成的故事",
+                "source_id": "source-en",
+                "source_language": "en",
+                "audience_profile": "preschool",
+                "status": "done",
                 "raw_path": "raw/finished-story.en.md",
                 "translation_path": "raw/finished-story.zh.md",
                 "adapted_path": "adapted/finished-story.zh.md",
             }
         }
-        self.queue = {
-            "updated_at": "2026-01-01T00:00:00Z",
-            "summary": {"candidate": 999},
-            "items": [
-                {
-                    "id": "new-story",
-                    "story_key": "source-one::new-story",
-                    "title": "New Story",
-                    "source_id": "source-one",
-                    "source_locator": "New Story",
-                    "status": "candidate",
-                    "priority": 10,
-                    "reason": "Complete story",
-                }
-            ],
-        }
         write_json(self.base / "library.json", self.library)
         write_json(self.base / "sources.json", self.sources)
-        write_json(self.base / "manifest.json", self.manifest)
-        write_json(self.base / "queue.json", self.queue)
+        write_json(self.base / "stories.json", self.stories)
 
     def tearDown(self) -> None:
         self.temporary.cleanup()
 
-    def run_validate(self, *extra: str, env_override: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
-        env = os.environ.copy()
-        env.pop("CHILDREN_STORIES_CONFIG", None)
-        env.pop("CHILDREN_STORIES_LIBRARY", None)
-        if env_override:
-            env.update(env_override)
-        cmd = [sys.executable, str(VALIDATE)]
-        if "--library-dir" not in extra and not (env_override and "CHILDREN_STORIES_LIBRARY" in env_override) and "--config" not in extra:
+    def run_validate(self, *extra: str) -> subprocess.CompletedProcess[str]:
+        cmd = [sys.executable, "-B", str(VALIDATE)]
+        if "--library-dir" not in extra and "--config" not in extra:
             cmd += ["--library-dir", str(self.base)]
         cmd += list(extra)
-        return subprocess.run(cmd, check=False, capture_output=True, text=True, env=env)
+        return subprocess.run(cmd, check=False, capture_output=True, text=True)
 
-    def test_valid_state_is_read_only_and_reports_next_work(self) -> None:
-        protected = [self.base / f for f in ("library.json", "sources.json", "manifest.json", "queue.json")]
+    def test_valid_state_is_read_only_and_reports_summary(self) -> None:
+        protected = [self.base / f for f in ("library.json", "sources.json", "stories.json")]
         before = {p: digest(p) for p in protected}
 
         result = self.run_validate("--check-files")
@@ -114,11 +105,9 @@ class LibraryValidationTests(unittest.TestCase):
         self.assertEqual(before, {p: digest(p) for p in protected})
         report = json.loads(result.stdout)
         self.assertEqual(report["audience_profile"], "preschool")
-        self.assertEqual(report["known_story_keys"], 2)
-        self.assertEqual(report["summary"]["ledger_verified"], 1)
-        self.assertEqual(report["next_candidate"]["id"], "new-story")
-        self.assertEqual(report["next_source_to_inspect"]["source_id"], "source-one")
-        self.assertTrue(report["warnings"])
+        self.assertEqual(report["known_story_keys"], 1)
+        self.assertEqual(report["summary"]["done"], 1)
+        self.assertEqual(report["next_source_to_inspect"]["source_id"], "source-zh")
 
     def test_missing_library_json_fails_closed(self) -> None:
         (self.base / "library.json").unlink()
@@ -126,9 +115,9 @@ class LibraryValidationTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("missing required file", result.stderr)
 
-    def test_invalid_manifest_fails_closed_without_modifying_files(self) -> None:
-        (self.base / "manifest.json").write_text("{ broken", encoding="utf-8")
-        protected = [self.base / f for f in ("library.json", "sources.json", "manifest.json", "queue.json")]
+    def test_invalid_stories_json_fails_closed_without_modifying_files(self) -> None:
+        (self.base / "stories.json").write_text("{ broken", encoding="utf-8")
+        protected = [self.base / f for f in ("library.json", "sources.json", "stories.json")]
         before = {p: digest(p) for p in protected}
 
         result = self.run_validate()
@@ -136,75 +125,105 @@ class LibraryValidationTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("invalid JSON", result.stderr)
         self.assertEqual(before, {p: digest(p) for p in protected})
-        self.assertFalse((self.base / "manifest.json.invalid").exists())
+        self.assertFalse((self.base / "stories.json.invalid").exists())
+
+    def test_invalid_status_fails_closed(self) -> None:
+        self.stories["finished-story"]["status"] = "adaptation_verifed"
+        write_json(self.base / "stories.json", self.stories)
+        result = self.run_validate()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("status must be one of", result.stderr)
 
     def test_unknown_source_id_fails(self) -> None:
-        self.queue["items"][0]["source_id"] = "missing-source"
-        self.queue["items"][0]["story_key"] = "missing-source::new-story"
-        write_json(self.base / "queue.json", self.queue)
-
+        self.stories["finished-story"]["source_id"] = "missing-source"
+        self.stories["finished-story"]["story_key"] = "missing-source::finished-story"
+        write_json(self.base / "stories.json", self.stories)
         result = self.run_validate()
         self.assertEqual(result.returncode, 1)
         self.assertIn("unknown source_id", result.stderr)
 
-    def test_processed_story_cannot_remain_in_queue(self) -> None:
-        self.queue["items"][0]["id"] = "finished-story-copy"
-        self.queue["items"][0]["story_key"] = "source-one::finished-story"
-        write_json(self.base / "queue.json", self.queue)
-        before = digest(self.base / "queue.json")
-
+    def test_duplicate_story_key_fails(self) -> None:
+        self.stories["copy"] = dict(self.stories["finished-story"], id="copy")
+        write_json(self.base / "stories.json", self.stories)
         result = self.run_validate()
         self.assertEqual(result.returncode, 1)
-        self.assertIn("already-processed story remains in queue", result.stderr)
-        self.assertEqual(before, digest(self.base / "queue.json"))
+        self.assertIn("duplicate story_key", result.stderr)
 
-    def test_check_files_reports_missing_adapted_file(self) -> None:
-        (self.base / "adapted" / "finished-story.zh.md").unlink()
+    def test_check_files_requires_translation_for_non_chinese_done_story(self) -> None:
+        del self.stories["finished-story"]["translation_path"]
+        write_json(self.base / "stories.json", self.stories)
         result = self.run_validate("--check-files")
         self.assertEqual(result.returncode, 2)
         report = json.loads(result.stdout)
-        self.assertTrue(any("adapted_path not found" in e for e in report["errors"]))
+        self.assertTrue(any("missing required translation_path" in e for e in report["errors"]))
 
-    def test_check_files_requires_paths_on_completed_story(self) -> None:
-        del self.manifest["finished-story"]["adapted_path"]
-        write_json(self.base / "manifest.json", self.manifest)
+    def test_chinese_original_does_not_require_translation_path(self) -> None:
+        (self.base / "raw" / "zh-fable.zh.md").write_text("# 守株待兔\n", encoding="utf-8")
+        (self.base / "adapted" / "zh-fable.zh.md").write_text("# 守株待兔（朗读版）\n", encoding="utf-8")
+        self.stories["zh-fable"] = {
+            "id": "zh-fable",
+            "story_key": "source-zh::shou-zhu-dai-tu",
+            "title": "守株待兔",
+            "source_id": "source-zh",
+            "source_language": "zh",
+            "status": "done",
+            "raw_path": "raw/zh-fable.zh.md",
+            "adapted_path": "adapted/zh-fable.zh.md",
+        }
+        write_json(self.base / "stories.json", self.stories)
+        result = self.run_validate("--check-files")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_skipped_story_rejects_paths_and_leftover_files(self) -> None:
+        (self.base / "raw" / "bad-story.en.md").write_text("leftover", encoding="utf-8")
+        self.stories["bad-story"] = {
+            "id": "bad-story",
+            "story_key": "source-en::bad-story",
+            "title": "Bad Story",
+            "source_id": "source-en",
+            "status": "skipped",
+            "skip_reason": "unsuitable_for_audience",
+            "reason": "Too frightening without altering the ending",
+            "raw_path": "raw/bad-story.en.md",
+        }
+        write_json(self.base / "stories.json", self.stories)
         result = self.run_validate("--check-files")
         self.assertEqual(result.returncode, 2)
         report = json.loads(result.stdout)
-        self.assertTrue(any("missing required adapted_path" in e for e in report["errors"]))
+        self.assertTrue(any("must not retain raw_path" in e for e in report["errors"]))
+        self.assertTrue(any("leftover file on disk" in e for e in report["errors"]))
 
-    def test_queue_id_collision_with_manifest_fails_closed(self) -> None:
-        self.queue["items"][0]["id"] = "finished-story"
-        write_json(self.base / "queue.json", self.queue)
+    def test_skipped_story_requires_valid_skip_reason(self) -> None:
+        self.stories["bad-story"] = {
+            "id": "bad-story",
+            "story_key": "source-en::bad-story",
+            "title": "Bad Story",
+            "source_id": "source-en",
+            "status": "skipped",
+            "skip_reason": "other",
+            "reason": "no reason",
+        }
+        write_json(self.base / "stories.json", self.stories)
         result = self.run_validate()
         self.assertEqual(result.returncode, 1)
-        self.assertIn("collides with existing manifest story id", result.stderr)
+        self.assertIn("skip_reason must be one of", result.stderr)
 
     def test_in_progress_stories_are_surfaced(self) -> None:
-        self.manifest["half-done"] = {
+        self.stories["half-done"] = {
             "id": "half-done",
-            "story_key": "source-one::half-done",
+            "story_key": "source-en::half-done",
             "title": "Half Done",
-            "source_id": "source-one",
-            "status": "translated_draft",
+            "source_id": "source-en",
+            "status": "in_progress",
         }
-        write_json(self.base / "manifest.json", self.manifest)
+        write_json(self.base / "stories.json", self.stories)
         result = self.run_validate()
         self.assertEqual(result.returncode, 0, result.stderr)
         report = json.loads(result.stdout)
-        self.assertEqual(report["summary"]["ledger_in_progress"], 1)
+        self.assertEqual(report["summary"]["in_progress"], 1)
         self.assertEqual([s["id"] for s in report["in_progress_stories"]], ["half-done"])
 
-    def test_malformed_config_fails_closed_as_json(self) -> None:
-        cfg = Path(self.temporary.name) / "broken.json"
-        cfg.write_text('{"library_dir": "unterminated', encoding="utf-8")
-        result = self.run_validate("--config", str(cfg))
-        self.assertEqual(result.returncode, 1)
-        self.assertNotIn("Traceback", result.stderr)
-        err = json.loads(result.stderr)
-        self.assertIn("error", err)
-
-    def test_config_json_resolves_library_dir(self) -> None:
+    def test_config_json_resolves_library_dir_and_rejects_unknown_keys(self) -> None:
         zh_base = Path(self.temporary.name) / "睡前故事库"
         self.base.rename(zh_base)
         cfg = Path(self.temporary.name) / "config.json"
@@ -214,27 +233,68 @@ class LibraryValidationTests(unittest.TestCase):
         report = json.loads(result.stdout)
         self.assertEqual(Path(report["library_dir"]), zh_base.resolve())
 
-    def test_missing_library_dir_explains_setup(self) -> None:
-        cfg = Path(self.temporary.name) / "empty.json"
-        cfg.write_text("{}", encoding="utf-8")
-        result = self.run_validate("--config", str(cfg))
-        self.assertEqual(result.returncode, 1)
-        self.assertIn("first-use setup", result.stderr)
+        bad_cfg = Path(self.temporary.name) / "typo.json"
+        bad_cfg.write_text(json.dumps({"dir": str(zh_base)}), encoding="utf-8")
+        bad_res = self.run_validate("--config", str(bad_cfg))
+        self.assertEqual(bad_res.returncode, 1)
+        self.assertIn("unknown key", bad_res.stderr)
+
+    def test_check_remote_deduplicates_identical_urls(self) -> None:
+        hits: list[str] = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, fmt, *args):
+                pass
+
+            def do_GET(self):
+                hits.append(self.path)
+                body = b"Public domain text"
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        port = server.server_address[1]
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            self.sources["sources"] = [{
+                "id": "source-en",
+                "title": "English Fables",
+                "source_name": "Local Mock",
+                "catalog_url": f"http://127.0.0.1:{port}/book",
+                "metadata_url": f"http://127.0.0.1:{port}/book",
+                "text_url": f"http://127.0.0.1:{port}/book.txt",
+                "language": "en",
+                "license": "Public Domain",
+                "status": "verified_source",
+            }]
+            write_json(self.base / "sources.json", self.sources)
+            result = self.run_validate("--check-remote")
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            report = json.loads(result.stdout)
+            self.assertEqual(len(report["remote_checks"]), 2)
+            self.assertEqual(hits, ["/book", "/book.txt"])
+        finally:
+            server.shutdown()
+            server.server_close()
 
     def test_init_library_bootstraps_and_refuses_overwrite(self) -> None:
         fresh = Path(self.temporary.name) / "fresh-lib"
         r1 = subprocess.run(
-            [sys.executable, str(INIT), "--library-dir", str(fresh), "--profile", "toddler"],
+            [sys.executable, "-B", str(INIT), "--library-dir", str(fresh), "--profile", "toddler"],
             check=False, capture_output=True, text=True,
         )
         self.assertEqual(r1.returncode, 0, r1.stderr)
         meta = json.loads((fresh / "library.json").read_text(encoding="utf-8"))
         self.assertEqual(meta["audience_profile"], "toddler")
-        self.assertTrue((fresh / "raw").is_dir())
-        self.assertTrue((fresh / "adapted").is_dir())
+        self.assertTrue((fresh / "stories.json").is_file())
+        self.assertFalse((fresh / "queue.json").exists())
+        self.assertFalse((fresh / "manifest.json").exists())
 
         r2 = subprocess.run(
-            [sys.executable, str(INIT), "--library-dir", str(fresh), "--profile", "prenatal"],
+            [sys.executable, "-B", str(INIT), "--library-dir", str(fresh), "--profile", "prenatal"],
             check=False, capture_output=True, text=True,
         )
         self.assertEqual(r2.returncode, 1)
@@ -245,7 +305,7 @@ class LibraryValidationTests(unittest.TestCase):
     def test_init_library_custom_profile(self) -> None:
         custom = Path(self.temporary.name) / "custom-lib"
         r = subprocess.run(
-            [sys.executable, str(INIT), "--library-dir", str(custom), "--profile", "custom"],
+            [sys.executable, "-B", str(INIT), "--library-dir", str(custom), "--profile", "custom"],
             check=False, capture_output=True, text=True,
         )
         self.assertEqual(r.returncode, 0, r.stderr)
