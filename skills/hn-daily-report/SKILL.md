@@ -13,7 +13,7 @@ compatibility: Requires Python 3.9+, network access to news.ycombinator.com / hn
 检查技能目录下是否有 `config.json`：
 
 - **没有** → 先问用户两件事，再按 `assets/config.example.json` 写出 `config.json`：
-  1. **生成摘要用哪个 AI 命令**：任何能从 stdin 读 prompt、输出纯文本的 CLI，如 `["claude", "-p"]`、`["di", "ask", "--no-session"]`、`["codex", "exec", "-"]`；或 OpenAI 兼容接口（`summarizer: "openai"`）。
+  1. **生成摘要用哪个 AI**：任何能从 stdin 读 prompt、输出纯文本的命令字符串，如 `"claude -p"`、`"di ask --no-session"`、`"codex exec -"`；或 OpenAI 兼容接口（`summarizer: "openai"`）。
   2. **数据存放目录**（默认 `~/hn-daily`）。
 
   写完后用 `python3 scripts/pipeline.py --top-n 2 --no-screenshot` 试跑一次，确认 AI 命令可用。

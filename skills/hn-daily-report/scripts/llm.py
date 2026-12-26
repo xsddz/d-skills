@@ -51,13 +51,16 @@ def preflight(config: dict) -> Optional[str]:
     if backend == "command":
         argv = llm.get("command", {}).get("argv") or []
         if isinstance(argv, str):
-            argv = shlex.split(argv)
+            try:
+                argv = shlex.split(argv)
+            except ValueError as exc:
+                return f"invalid `command` in config.json: {exc}"
         if not argv:
             return "config.json `command` is empty"
         executable = os.path.expanduser(str(argv[0]))
         if shutil.which(executable) is None:
             return (f"AI command not found: {argv[0]!r}. Set `command` in config.json to an installed CLI "
-                    f"that reads the prompt from stdin (e.g. [\"di\", \"ask\", \"--no-session\"]), "
+                    f"that reads the prompt from stdin (e.g. \"di ask --no-session\"), "
                     f"or set `summarizer` to \"openai\" / \"agent\".")
         return None
     if backend == "openai":
@@ -87,7 +90,10 @@ def call_llm(prompt: str, config: dict, timeout: Optional[int] = None) -> str:
 def _call_command(prompt: str, cfg: dict, timeout: int) -> str:
     argv = cfg.get("argv") or []
     if isinstance(argv, str):
-        argv = shlex.split(argv)
+        try:
+            argv = shlex.split(argv)
+        except ValueError as exc:
+            raise LLMError(f"invalid llm.command.argv: {exc}") from exc
     argv = [str(a) for a in argv]
     if not argv:
         raise LLMError("llm.command.argv is empty")
