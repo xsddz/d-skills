@@ -29,6 +29,7 @@ class SkillContractTests(unittest.TestCase):
     def test_core_sections_present_in_skill_md(self) -> None:
         skill = (ROOT / "SKILL.md").read_text(encoding="utf-8")
         for phrase in (
+            "## 核心原则：先确立英文基准，再严格译自英文",
             "## 交付形态",
             "## 首次使用：初始化",
             "## 核心工作流",

@@ -119,7 +119,8 @@ class _PreCodeExtractor(HTMLParser):
 
 def extract_html_code_blocks(html_path: Path) -> list[CodeBlock]:
     parser = _PreCodeExtractor()
-    parser.feed(html_path.read_text(encoding="utf-8"))
+    raw = html_path.read_text(encoding="utf-8").replace("\r\n", "\n").replace("\r", "\n")
+    parser.feed(raw)
     parser.close()
     return parser.blocks
 
@@ -128,7 +129,7 @@ FENCE_RE = re.compile(r"^```([^\n`]*)\n(.*?)\n```[ \t]*$", re.M | re.S)
 
 
 def extract_markdown_code_blocks(md_path: Path) -> list[CodeBlock]:
-    text = md_path.read_text(encoding="utf-8")
+    text = md_path.read_text(encoding="utf-8").replace("\r\n", "\n").replace("\r", "\n")
     blocks: list[CodeBlock] = []
     for match in FENCE_RE.finditer(text):
         lang = normalize_lang(match.group(1))

@@ -122,6 +122,10 @@ class VerifyTranslationTests(unittest.TestCase):
             issues = verify_translation.check_file(p)
             self.assertTrue(any("closing '---'" in i for i in issues))
 
+    def test_leaked_parser_placeholder_is_caught(self) -> None:
+        issues = verify_translation.check_text("a.en.md", "Normal text \ufffc and XARTICLERAW1", check_cjk_punct=False)
+        self.assertTrue(any("leaked parser placeholder" in i for i in issues))
+
 
 class VerifySourceCodeBlocksTests(unittest.TestCase):
     def test_extracts_code_line_and_shiki_line_spans_without_splitting_tokens(self) -> None:
@@ -135,11 +139,15 @@ class VerifySourceCodeBlocksTests(unittest.TestCase):
             '<span class="line">echo hello</span>'
             '<span class="line">echo world</span>'
             "</code></pre>"
+            '<pre class="w-code-block"><code class="language-yaml">'
+            "<span>key</span><span>: value</span>"
+            "</code></pre>"
             "</body></html>"
         )
         md = (
             "```python\nasync def run():\n    return 1\n```\n\n"
-            "```text\necho hello\necho world\n```\n"
+            "```text\necho hello\necho world\n```\n\n"
+            "```yaml\nkey: value\n```\n"
         )
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -151,11 +159,13 @@ class VerifySourceCodeBlocksTests(unittest.TestCase):
             zh.write_text(md, encoding="utf-8")
 
             blocks = verify_source_code_blocks.extract_html_code_blocks(h)
-            self.assertEqual(len(blocks), 2)
+            self.assertEqual(len(blocks), 3)
             self.assertEqual(blocks[0].lang, "python")
             self.assertEqual(blocks[0].text, "async def run():\n    return 1")
             self.assertEqual(blocks[1].lang, "text")
             self.assertEqual(blocks[1].text, "echo hello\necho world")
+            self.assertEqual(blocks[2].lang, "yaml")
+            self.assertEqual(blocks[2].text, "key: value")
 
             res = subprocess.run(
                 [sys.executable, "-B", str(SCRIPTS / "verify_source_code_blocks.py"),

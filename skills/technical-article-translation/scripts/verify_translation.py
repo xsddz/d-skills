@@ -246,48 +246,58 @@ def emphasis_metrics(body: str) -> dict[str, int]:
 
 # ---------------------------------------------------------------- checks
 
-def check_file(path: Path, check_cjk_punct: bool = True) -> list[str]:
+def check_text(label: str, text: str, check_cjk_punct: bool = True) -> list[str]:
     issues: list[str] = []
-    text = path.read_text(encoding="utf-8")
 
-    fm_err = validate_frontmatter(path, text)
+    fm_err = validate_frontmatter(Path(label), text)
     if fm_err:
-        issues.append(f"{path}: {fm_err}")
+        issues.append(f"{label}: {fm_err}")
         return issues
 
+    if "XARTICLERAW" in text or "\x00" in text or "\ufffc" in text:
+        issues.append(
+            f"{label}: leaked parser placeholder or object replacement char (XARTICLERAW / NUL / U+FFFC)"
+        )
+
     if text.count("```") % 2:
-        issues.append(f"{path}: fenced code blocks are unbalanced ({text.count('```')} fences)")
+        issues.append(f"{label}: fenced code blocks are unbalanced ({text.count('```')} fences)")
 
     for i, line in enumerate(text.splitlines(), 1):
         if "[](" in line and not line.lstrip().startswith("!["):
-            issues.append(f"{path}:{i}: suspicious image syntax: {line}")
+            issues.append(f"{label}:{i}: suspicious image syntax: {line}")
 
     if check_cjk_punct:
         for i, original, s in prose_lines(text):
             if re.search(rf"[{CJK}][{ASCII_PUNCT}]|[{ASCII_PUNCT}][{CJK}]", s):
-                issues.append(f"{path}:{i}: ASCII punctuation near CJK: {original}")
+                issues.append(f"{label}:{i}: ASCII punctuation near CJK: {original}")
             if re.search(rf"[{CJK}]\.(?=[{CJK}])", s):
-                issues.append(f"{path}:{i}: ASCII dot between CJK: {original}")
+                issues.append(f"{label}:{i}: ASCII dot between CJK: {original}")
             if re.search(rf"[{CJK}][\"']|[\"'][{CJK}]", s):
-                issues.append(f"{path}:{i}: ASCII quote near CJK: {original}")
+                issues.append(f"{label}:{i}: ASCII quote near CJK: {original}")
 
     return issues
 
 
-def check_pair(en: Path, zh: Path, strict_emphasis: bool = False) -> tuple[list[str], list[str]]:
-    """Compare EN and ZH Markdown files. Returns (issues, warnings)."""
+def check_file(path: Path, check_cjk_punct: bool = True) -> list[str]:
+    return check_text(str(path), path.read_text(encoding="utf-8"), check_cjk_punct=check_cjk_punct)
+
+
+def check_pair_texts(
+    en_name: str, en_text: str, zh_name: str, zh_text: str, strict_emphasis: bool = False
+) -> tuple[list[str], list[str]]:
+    """Compare EN and ZH Markdown texts. Returns (issues, warnings)."""
     issues: list[str] = []
     warnings: list[str] = []
 
-    en_body = body_without_frontmatter(en.read_text(encoding="utf-8"))
-    zh_body = body_without_frontmatter(zh.read_text(encoding="utf-8"))
+    en_body = body_without_frontmatter(en_text)
+    zh_body = body_without_frontmatter(zh_text)
 
     en_sk, zh_sk = skeleton(en_body), skeleton(zh_body)
     if en_sk != zh_sk:
         n = min(len(en_sk), len(zh_sk))
         pos = next((i for i in range(n) if en_sk[i] != zh_sk[i]), n)
         issues.append(
-            f"{zh.name}: structure skeleton diverges from {en.name} at marker #{pos} "
+            f"{zh_name}: structure skeleton diverges from {en_name} at marker #{pos} "
             f"(en={len(en_sk)} zh={len(zh_sk)}); "
             f"en={en_sk[max(0, pos - 2):pos + 3]} vs zh={zh_sk[max(0, pos - 2):pos + 3]}"
         )
@@ -295,19 +305,19 @@ def check_pair(en: Path, zh: Path, strict_emphasis: bool = False) -> tuple[list[
     en_code, zh_code = code_blocks(en_body), code_blocks(zh_body)
     if en_code != zh_code:
         if len(en_code) != len(zh_code):
-            issues.append(f"{zh.name}: code block count differs from {en.name}: EN={len(en_code)} ZH={len(zh_code)}")
+            issues.append(f"{zh_name}: code block count differs from {en_name}: EN={len(en_code)} ZH={len(zh_code)}")
         else:
             for idx, ((el, ec), (zl, zc)) in enumerate(zip(en_code, zh_code), start=1):
                 if el != zl:
-                    issues.append(f"{zh.name}: code block #{idx} language differs: EN={el!r} ZH={zl!r}")
+                    issues.append(f"{zh_name}: code block #{idx} language differs: EN={el!r} ZH={zl!r}")
                 elif ec != zc:
-                    issues.append(f"{zh.name}: code block #{idx} content is not byte-identical to {en.name}")
+                    issues.append(f"{zh_name}: code block #{idx} content is not byte-identical to {en_name}")
 
     en_imgs, zh_imgs = image_urls(en_body), image_urls(zh_body)
     if en_imgs != zh_imgs:
         mismatch = next((f"{a!r} != {b!r}" for a, b in zip(en_imgs, zh_imgs) if a != b), "order/length")
         issues.append(
-            f"{zh.name}: image URLs differ from {en.name}: EN={len(en_imgs)} ZH={len(zh_imgs)} ({mismatch})"
+            f"{zh_name}: image URLs differ from {en_name}: EN={len(en_imgs)} ZH={len(zh_imgs)} ({mismatch})"
         )
 
     en_m = metrics(en_body)
@@ -316,28 +326,38 @@ def check_pair(en: Path, zh: Path, strict_emphasis: bool = False) -> tuple[list[
     issues.extend(external_embed_failures("ZH", zh_m["external_embeds"]))  # type: ignore[arg-type]
     for key in en_m:
         if en_m[key] != zh_m[key]:
-            issues.append(f"{zh.name}: {key} mismatch: EN={en_m[key]!r}, ZH={zh_m[key]!r}")
+            issues.append(f"{zh_name}: {key} mismatch: EN={en_m[key]!r}, ZH={zh_m[key]!r}")
 
     en_em, zh_em = emphasis_metrics(en_body), emphasis_metrics(zh_body)
     for key in en_em:
         if en_em[key] != zh_em[key]:
-            msg = f"{zh.name}: {key} differs: EN={en_em[key]}, ZH={zh_em[key]}"
+            msg = f"{zh_name}: {key} differs: EN={en_em[key]}, ZH={zh_em[key]}"
             (issues if strict_emphasis else warnings).append(msg)
 
     return issues, warnings
 
 
+def check_pair(en: Path, zh: Path, strict_emphasis: bool = False) -> tuple[list[str], list[str]]:
+    return check_pair_texts(
+        en.name, en.read_text(encoding="utf-8"), zh.name, zh.read_text(encoding="utf-8"),
+        strict_emphasis=strict_emphasis,
+    )
+
+
+def extract_urls_from_text(text: str) -> list[str]:
+    attr_urls = re.findall(r'''\b(?:href|src)=["'](https?://[^"']+)["']''', text)
+    visible_text = re.sub(r"<[^>]*>", " ", text)
+    found = {
+        re.sub(r"[.,;:!?]+$", "", u)
+        for u in attr_urls + re.findall(r"""https?://[^\s>)"'\]]+""", visible_text)
+    }
+    return sorted(found)
+
+
 def extract_urls(paths: list[Path]) -> list[tuple[Path, str]]:
     out: list[tuple[Path, str]] = []
     for p in paths:
-        text = p.read_text(encoding="utf-8")
-        attr_urls = re.findall(r'''\b(?:href|src)=["'](https?://[^"']+)["']''', text)
-        visible_text = re.sub(r"<[^>]*>", " ", text)
-        found = {
-            re.sub(r"[.,;:!?]+$", "", u)
-            for u in attr_urls + re.findall(r"""https?://[^\s>)"'\]]+""", visible_text)
-        }
-        for u in sorted(found):
+        for u in extract_urls_from_text(p.read_text(encoding="utf-8")):
             out.append((p, u))
     return out
 
@@ -376,28 +396,38 @@ def main() -> int:
 
     issues: list[str] = []
     warnings: list[str] = []
-    link_targets: list[Path] = []
+    link_texts: list[tuple[str, str]] = []
 
     try:
         if args.pair:
             en_path, zh_path = args.pair[0].expanduser(), args.pair[1].expanduser()
-            issues.extend(check_file(zh_path, check_cjk_punct=not args.skip_punct))
-            pair_issues, pair_warnings = check_pair(en_path, zh_path, strict_emphasis=args.strict_emphasis)
+            en_text = en_path.read_text(encoding="utf-8")
+            zh_text = zh_path.read_text(encoding="utf-8")
+            issues.extend(check_text(str(en_path), en_text, check_cjk_punct=False))
+            issues.extend(check_text(str(zh_path), zh_text, check_cjk_punct=not args.skip_punct))
+            pair_issues, pair_warnings = check_pair_texts(
+                en_path.name, en_text, zh_path.name, zh_text, strict_emphasis=args.strict_emphasis
+            )
             issues.extend(pair_issues)
             warnings.extend(pair_warnings)
-            link_targets.extend([en_path, zh_path])
+            link_texts.extend([(en_path.name, en_text), (zh_path.name, zh_text)])
 
         for raw_path in args.files:
             path = raw_path.expanduser()
             if not path.exists():
                 print(f"ERROR: file not found: {path}", file=sys.stderr)
                 return 2
-            issues.extend(check_file(path, check_cjk_punct=not args.skip_punct))
-            link_targets.append(path)
+            text = path.read_text(encoding="utf-8")
+            issues.extend(check_text(str(path), text, check_cjk_punct=not args.skip_punct))
+            link_texts.append((path.name, text))
             if not args.no_pair_check and path.name.endswith(".zh.md"):
                 sibling_en = path.with_name(path.name.replace(".zh.md", ".en.md"))
                 if sibling_en.exists():
-                    pair_issues, pair_warnings = check_pair(sibling_en, path, strict_emphasis=args.strict_emphasis)
+                    en_text = sibling_en.read_text(encoding="utf-8")
+                    issues.extend(check_text(str(sibling_en), en_text, check_cjk_punct=False))
+                    pair_issues, pair_warnings = check_pair_texts(
+                        sibling_en.name, en_text, path.name, text, strict_emphasis=args.strict_emphasis
+                    )
                     issues.extend(pair_issues)
                     warnings.extend(pair_warnings)
     except (OSError, UnicodeError, ValueError) as exc:
@@ -405,13 +435,14 @@ def main() -> int:
         return 2
 
     if args.check_links:
-        for p, u in extract_urls(link_targets):
-            code = smoke_url(u)
-            print(f"{code} {p.name} {u}")
-            if code == "999":
-                warnings.append(f"{p}: HTTP 999 (likely anti-bot, e.g. LinkedIn): {u}")
-            elif not (code.startswith("2") or code.startswith("3")):
-                issues.append(f"{p}: URL returned {code}: {u}")
+        for name, text in link_texts:
+            for u in extract_urls_from_text(text):
+                code = smoke_url(u)
+                print(f"{code} {name} {u}")
+                if code == "999":
+                    warnings.append(f"{name}: HTTP 999 (likely anti-bot, e.g. LinkedIn): {u}")
+                elif not (code.startswith("2") or code.startswith("3")):
+                    issues.append(f"{name}: URL returned {code}: {u}")
 
     if warnings:
         print("WARNINGS:")
