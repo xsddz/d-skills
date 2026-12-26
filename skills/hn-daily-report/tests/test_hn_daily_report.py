@@ -283,6 +283,64 @@ class ConfigAndPipelineTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             common.apply_user_config({"summarizer": "gpt"})
 
+    def test_unknown_config_key_fails_cleanly_as_json(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_path = Path(tmp) / "config.json"
+            cfg_path.write_text(json.dumps({"output_dir": "/tmp/typo"}), encoding="utf-8")
+            proc = subprocess.run(
+                [sys.executable, "-B", str(SCRIPTS / "pipeline.py"), "--config", str(cfg_path)],
+                capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(proc.returncode, 1)
+            self.assertNotIn("Traceback", proc.stderr)
+            result = json.loads(proc.stdout.strip().splitlines()[-1])
+            self.assertEqual(result["status"], "failed")
+            self.assertIn("unknown key", result["error"])
+
+    def test_rerender_old_run_clears_stale_png_and_preserves_latest_link(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            old_run = root / "2026-12-19-100000"
+            new_run = root / "2026-12-20-100000"
+            new_run.mkdir(parents=True)
+            (root / "latest").symlink_to(new_run.name, target_is_directory=True)
+
+            data = {
+                "schema_version": 2,
+                "fetch_time": "2026-12-19T10:00:00+08:00",
+                "articles": [
+                    {"rank": 1, "id": 1, "title": "A", "url": "https://example.com/a",
+                     "hn_url": "https://news.ycombinator.com/item?id=1", "score": 10, "by": "u",
+                     "descendants": 0, "article_body": "x", "body_status": "ok", "comments": []},
+                ],
+            }
+            common.write_json(old_run / common.DATA_FILE, data)
+            common.write_json(old_run / common.SUMMARIES_FILE, [
+                {"id": 1, "title_zh": "甲", "summary": "摘要甲", "comments_summary": ["  ", "有效观点"]},
+            ])
+            (old_run / common.PNG_FILE).write_bytes(b"stale-png")
+
+            cfg_path = root / "config.json"
+            cfg_path.write_text(json.dumps({
+                "data_dir": str(root),
+                "summarizer": "command",
+                "command": ["definitely-not-installed-ai-cli"],
+            }), encoding="utf-8")
+
+            # --from topics --no-topics skips preflight even when AI CLI is missing, and --no-screenshot drops stale png
+            proc = subprocess.run(
+                [sys.executable, "-B", str(SCRIPTS / "pipeline.py"), "--config", str(cfg_path),
+                 "--run-dir", old_run.name, "--from", "topics", "--no-topics", "--no-screenshot"],
+                capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            result = json.loads(proc.stdout.strip().splitlines()[-1])
+            self.assertNotIn("png", result["files"])
+            self.assertFalse((old_run / common.PNG_FILE).exists())
+            self.assertEqual((root / "latest").resolve(), new_run.resolve())
+            html_text = (old_run / common.HTML_FILE).read_text(encoding="utf-8")
+            self.assertEqual(html_text.count("<li>"), 1)
+
     def test_agent_mode_pauses_then_renders_after_agent_writes_summaries(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

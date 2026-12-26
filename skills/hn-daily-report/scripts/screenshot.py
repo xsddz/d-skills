@@ -11,6 +11,7 @@ engine = "auto" tries Playwright first (bundled Chromium, then system Chrome), t
 from __future__ import annotations
 
 import argparse
+import json
 import platform
 import shutil
 import subprocess
@@ -232,7 +233,7 @@ def main() -> int:
     add_common_args(parser)
     args = parser.parse_args()
     config, _ = load_config(args.config)
-    print(run(Path(args.run_dir).expanduser().resolve(), config))
+    print(json.dumps(run(Path(args.run_dir).expanduser().resolve(), config), ensure_ascii=False))
     return 0
 
 

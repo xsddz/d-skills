@@ -54,7 +54,8 @@ def preflight(config: dict) -> Optional[str]:
             argv = shlex.split(argv)
         if not argv:
             return "config.json `command` is empty"
-        if shutil.which(str(argv[0])) is None:
+        executable = os.path.expanduser(str(argv[0]))
+        if shutil.which(executable) is None:
             return (f"AI command not found: {argv[0]!r}. Set `command` in config.json to an installed CLI "
                     f"that reads the prompt from stdin (e.g. [\"di\", \"ask\", \"--no-session\"]), "
                     f"or set `summarizer` to \"openai\" / \"agent\".")
@@ -90,6 +91,7 @@ def _call_command(prompt: str, cfg: dict, timeout: int) -> str:
     argv = [str(a) for a in argv]
     if not argv:
         raise LLMError("llm.command.argv is empty")
+    argv[0] = os.path.expanduser(argv[0])
     mode = cfg.get("prompt_mode", "stdin")
     env = os.environ.copy()
     env.update({str(k): str(v) for k, v in (cfg.get("env") or {}).items()})

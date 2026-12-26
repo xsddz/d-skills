@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import html
+import json
 import sys
 from datetime import date, datetime
 from pathlib import Path
@@ -69,12 +70,25 @@ def validate_summaries(summaries, articles: list[dict]) -> dict:
         except (TypeError, ValueError):
             problems.append(f"item {index} has no integer id")
             continue
+        if sid in by_id:
+            problems.append(f"duplicate summary for id {sid}")
+            continue
         for field in ("title_zh", "summary"):
             if not isinstance(item.get(field), str) or not item[field].strip():
                 problems.append(f"id {sid}: {field} must be a non-empty string")
-        if not isinstance(item.get("comments_summary", []), list):
+        raw_comments = item.get("comments_summary", [])
+        if not isinstance(raw_comments, list):
             problems.append(f"id {sid}: comments_summary must be a list")
-        by_id[sid] = dict(item, id=sid)
+            cleaned_comments: list[str] = []
+        else:
+            cleaned_comments = []
+            for entry in raw_comments:
+                if not isinstance(entry, str):
+                    problems.append(f"id {sid}: comments_summary entries must be strings")
+                    break
+                if entry.strip():
+                    cleaned_comments.append(entry.strip())
+        by_id[sid] = dict(item, id=sid, comments_summary=cleaned_comments)
     missing = [a["id"] for a in articles if int(a["id"]) not in by_id]
     if missing:
         problems.append(f"no summary for story ids {missing}")
@@ -105,7 +119,7 @@ class ReportContext:
 
         self.items: list[tuple[int, dict, dict]] = []
         for index, article in enumerate(self.data.get("articles", []), 1):
-            summary = self.summary_by_id.get(article["id"])
+            summary = self.summary_by_id.get(int(article["id"]))
             if not summary:
                 log(f"⚠️  story {article['id']} has no summary, skipped", "render")
                 continue
@@ -248,7 +262,7 @@ def main() -> int:
     add_common_args(parser)
     args = parser.parse_args()
     config, _ = load_config(args.config)
-    print(run(Path(args.run_dir).expanduser().resolve(), config))
+    print(json.dumps(run(Path(args.run_dir).expanduser().resolve(), config), ensure_ascii=False))
     return 0
 
 

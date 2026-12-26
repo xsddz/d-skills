@@ -104,34 +104,45 @@ def prune_runs(root: Path, keep: int, current: Path) -> list[str]:
     return removed
 
 
+def _fail_early(message: str) -> int:
+    log(f"❌ {message}")
+    print(json.dumps({"status": "failed", "run_dir": None, "error": message, "files": {}}, ensure_ascii=False))
+    return 1
+
+
 def main() -> int:
     args = parse_args()
-    config, config_path = load_config(args.config)
-    apply_overrides(config, args)
-    root = resolve_output_root(config, args.output_root)
+    try:
+        config, config_path = load_config(args.config)
+        apply_overrides(config, args)
+        root = resolve_output_root(config, args.output_root)
 
-    start_step = args.from_step or "fetch"
-    end_step = args.to_step or STEPS[-1]
-    if args.run_dir:
-        run_dir = resolve_run_dir(args.run_dir, root)
-        if not args.from_step:
-            start_step = "summarize" if (run_dir / DATA_FILE).exists() else "fetch"
-    else:
-        if start_step != "fetch":
-            log("❌ --from other than 'fetch' needs --run-dir")
-            return 2
-        run_dir = root / run_stamp(now_local(config))
+        start_step = args.from_step or "fetch"
+        end_step = args.to_step or STEPS[-1]
+        if args.run_dir:
+            run_dir = resolve_run_dir(args.run_dir, root)
+            if not args.from_step:
+                start_step = "summarize" if (run_dir / DATA_FILE).exists() else "fetch"
+        else:
+            if start_step != "fetch":
+                log("❌ --from other than 'fetch' needs --run-dir")
+                return 2
+            run_dir = root / run_stamp(now_local(config))
+    except (FileNotFoundError, RuntimeError) as exc:
+        return _fail_early(str(exc))
+
     if STEPS.index(start_step) > STEPS.index(end_step):
         log(f"❌ --from {start_step} is after --to {end_step}")
         return 2
+    enabled = {
+        "topics": config["topics"].get("enabled", True),
+        "screenshot": config["screenshot"].get("enabled", True),
+    }
     steps_to_run = STEPS[STEPS.index(start_step):STEPS.index(end_step) + 1]
-    if "summarize" in steps_to_run or "topics" in steps_to_run:
+    if any(s in steps_to_run and enabled.get(s, True) for s in ("summarize", "topics")):
         problem = preflight(config)
         if problem:
-            log(f"❌ summarizer not usable ({describe_backend(config)}): {problem}")
-            print(json.dumps({"status": "failed", "run_dir": None, "error": problem, "files": {}},
-                             ensure_ascii=False))
-            return 1
+            return _fail_early(f"summarizer not usable ({describe_backend(config)}): {problem}")
     run_dir.mkdir(parents=True, exist_ok=True)
 
     log(f"run dir: {run_dir}")
@@ -153,15 +164,11 @@ def main() -> int:
         "steps": existing_steps,
         "status": "running",
     }
-    enabled = {
-        "topics": config["topics"].get("enabled", True),
-        "screenshot": config["screenshot"].get("enabled", True),
-    }
     agent_mode = config["llm"].get("backend") == "agent"
 
     status = "ok"
     exit_code = 0
-    for step in STEPS[STEPS.index(start_step):STEPS.index(end_step) + 1]:
+    for step in steps_to_run:
         if not enabled.get(step, True):
             manifest["steps"][step] = {"status": "skipped"}
             continue
@@ -178,6 +185,10 @@ def main() -> int:
         if step == "summarize":  # stale downstream artifacts must not mix with a fresh run
             for name in (SUMMARIES_FILE, TOPICS_FILE):
                 (run_dir / name).unlink(missing_ok=True)
+        elif step == "render":  # re-rendering invalidates any prior screenshot (and markdown if disabled)
+            (run_dir / PNG_FILE).unlink(missing_ok=True)
+            if not config["report"].get("markdown", True):
+                (run_dir / MARKDOWN_FILE).unlink(missing_ok=True)
         log(f"━━━ {step} ━━━")
         began = time.monotonic()
         try:
@@ -198,7 +209,9 @@ def main() -> int:
 
     if (run_dir / HTML_FILE).exists() and status not in ("failed", "awaiting_summaries"):
         if config["output"].get("update_latest_link", True):
-            update_latest_link(root, run_dir)
+            runs = list_run_dirs(root)
+            if not runs or run_dir.resolve() == runs[-1].resolve():
+                update_latest_link(root, run_dir)
         manifest["pruned"] = prune_runs(root, int(config["output"].get("keep_runs", 0) or 0), run_dir)
 
     files = {

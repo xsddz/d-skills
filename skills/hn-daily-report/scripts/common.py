@@ -31,6 +31,7 @@ SKILL_DIR = Path(__file__).resolve().parent.parent
 ASSETS_DIR = SKILL_DIR / "assets"
 CONFIG_PATH = SKILL_DIR / "config.json"
 SUMMARIZERS = ("agent", "command", "openai")
+USER_CONFIG_KEYS = {"data_dir", "summarizer", "command", "openai", "timezone", "title", "advanced"}
 
 RUN_DIR_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}-\d{6}$")
 
@@ -157,6 +158,9 @@ def load_user_config(path: Path) -> dict:
 
 def apply_user_config(user: dict) -> dict:
     """Map the small user-facing config.json onto the internal defaults."""
+    unknown = sorted(set(user.keys()) - USER_CONFIG_KEYS)
+    if unknown:
+        raise RuntimeError(f"unknown key(s) in config.json: {unknown} (allowed: {sorted(USER_CONFIG_KEYS)})")
     config = copy.deepcopy(DEFAULT_CONFIG)
     if user.get("data_dir"):
         config["output"]["root"] = str(user["data_dir"])

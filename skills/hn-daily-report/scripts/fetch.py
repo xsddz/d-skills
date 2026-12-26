@@ -136,12 +136,21 @@ class Fetcher:
         log(f"HN item {item_id} failed: {last_exc}", "fetch")
         return None
 
-    def story_ids(self, list_name: str, top_n: int) -> list[int]:
+    def story_ids(self, list_name: str, top_n: int, retries: int = 2) -> list[int]:
         if list_name not in STORY_LISTS:
             raise ValueError(f"fetch.list must be one of {sorted(STORY_LISTS)}, got {list_name!r}")
-        response = self._hn_session().get(f"{HN_API_BASE}/{list_name}.json", timeout=15)
-        response.raise_for_status()
-        return list(response.json())[:top_n]
+        url = f"{HN_API_BASE}/{list_name}.json"
+        last_exc = None
+        for attempt in range(retries + 1):
+            try:
+                response = self._hn_session().get(url, timeout=max(15, self.hn_timeout))
+                response.raise_for_status()
+                return list(response.json())[:top_n]
+            except Exception as exc:  # noqa: BLE001
+                last_exc = exc
+                if attempt < retries:
+                    time.sleep(0.5 * (attempt + 1))
+        raise RuntimeError(f"failed to fetch {list_name}: {last_exc}") from last_exc
 
     def comments_algolia(self, story_id: int, top_kid_order: list[int], retries: int = 1) -> list[dict]:
         """Fetch the whole comment tree in one Algolia HTTP request.
