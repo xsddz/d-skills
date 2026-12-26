@@ -38,3 +38,4 @@ skills/<skill-name>/
 | --- | --- |
 | [hn-daily-report](./skills/hn-daily-report/SKILL.md) | 一条命令生成 Hacker News 中文日报（可无人值守）：抓取 Top N 完整原文与评论树，调用配置好的 AI 命令生成中文标题、摘要与评论精华，渲染报纸风格 HTML、Markdown 与整页 PNG；保存每期原始数据，并支持单帖深挖 |
 | [children-stories](./skills/children-stories/SKILL.md) | 公版/开放授权儿童故事抓取、忠实翻译与分龄朗读改编（胎教、0–3 岁、3–6 岁、6–10 岁、自定义）；提供单源原文摘取与去重台账校验脚本（纯标准库），支持长期建库与单篇即时改编 |
+| [technical-article-translation](./skills/technical-article-translation/SKILL.md) | 英文技术文章、博客、官方文档、X Article、X 推文抓取与忠实英译中（输出 `.en.md` + `.zh.md` 双文件结构镜像），并支持长篇学术论文单文件中文深度阐释；附带 X 解析、媒体审计、标点规范与结构/代码块校验脚本（纯标准库） |
