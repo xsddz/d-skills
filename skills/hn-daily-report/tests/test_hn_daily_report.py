@@ -265,7 +265,7 @@ class ConfigAndPipelineTests(unittest.TestCase):
             path.write_text(json.dumps({
                 "data_dir": "/tmp/hn-test-data",
                 "summarizer": "command",
-                "command": "di ask --no-session",
+                "command": "codex exec -",
                 "timezone": "UTC",
                 "title": "Daily HN",
                 "advanced": {"llm": {"parallel_workers": 5}, "report": {"show_lunar": False}},
@@ -274,14 +274,14 @@ class ConfigAndPipelineTests(unittest.TestCase):
         self.assertEqual(used, path)
         self.assertEqual(cfg["output"]["root"], "/tmp/hn-test-data")
         self.assertEqual(cfg["llm"]["backend"], "command")
-        self.assertEqual(cfg["llm"]["command"]["argv"], "di ask --no-session")
+        self.assertEqual(cfg["llm"]["command"]["argv"], "codex exec -")
         self.assertEqual(cfg["llm"]["parallel_workers"], 5)
         self.assertEqual(cfg["report"]["title"], "Daily HN")
         self.assertFalse(cfg["report"]["show_lunar"])
         # Array form remains supported too, and malformed quotes fail cleanly in preflight
-        array_cfg = common.apply_user_config({"command": ["di", "ask", "--no-session"]})
-        self.assertEqual(array_cfg["llm"]["command"]["argv"], ["di", "ask", "--no-session"])
-        bad_quote_cfg = common.apply_user_config({"command": "di ask 'unclosed"})
+        array_cfg = common.apply_user_config({"command": ["codex", "exec", "-"]})
+        self.assertEqual(array_cfg["llm"]["command"]["argv"], ["codex", "exec", "-"])
+        bad_quote_cfg = common.apply_user_config({"command": "codex exec 'unclosed"})
         self.assertIn("invalid `command`", llm.preflight(bad_quote_cfg) or "")
 
     def test_invalid_summarizer_is_rejected(self) -> None:

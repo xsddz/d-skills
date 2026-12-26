@@ -106,7 +106,7 @@
 {
   "run_dir": "/path/to/2026-12-18-194530",
   "config_file": "/path/to/hn-daily-report/config.json",
-  "llm_backend": "command `di ask --no-session` (prompt via stdin)",
+  "llm_backend": "command `claude -p` (prompt via stdin)",
   "started_at": "2026-12-18T19:45:30+08:00",
   "finished_at": "2026-12-18T19:46:22+08:00",
   "status": "ok",

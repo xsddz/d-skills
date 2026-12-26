@@ -60,7 +60,7 @@ def preflight(config: dict) -> Optional[str]:
         executable = os.path.expanduser(str(argv[0]))
         if shutil.which(executable) is None:
             return (f"AI command not found: {argv[0]!r}. Set `command` in config.json to an installed CLI "
-                    f"that reads the prompt from stdin (e.g. \"di ask --no-session\"), "
+                    f"that reads the prompt from stdin (e.g. \"claude -p\" or \"codex exec -\"), "
                     f"or set `summarizer` to \"openai\" / \"agent\".")
         return None
     if backend == "openai":

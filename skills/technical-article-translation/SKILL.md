@@ -6,7 +6,7 @@ compatibility: Requires Python 3.9+ (stdlib only), curl for fetching remote page
 
 # 技术文章翻译（英译中）
 
-将英文技术内容（博客、文档页、X Article、X 推文、本地 Markdown 或论文）加工为结构保真、读感自然的中文 Markdown。本技能纯粹负责内容抓取、翻译与本地校验，不耦合外部发布或同步工具；所有脚本均基于 Python 标准库，无需安装第三方包。
+将英文技术内容（博客、文档页、X Article、X 推文、本地 Markdown 或论文）加工为结构保真、读感自然的中文 Markdown；所有脚本均基于 Python 标准库，无需安装第三方包。
 
 ## 核心原则：先确立英文基准，再严格译自英文
 
@@ -22,7 +22,7 @@ compatibility: Requires Python 3.9+ (stdlib only), curl for fetching remote page
 
 | 来源 / 需求 | 产出文件 | 说明 |
 | --- | --- | --- |
-| 普通英文文章、博客、文档、X Article、X 推文 | `<slug>.en.md` + `<slug>.zh.md` | 英文基准稿与中文译稿分开存放，结构 1:1 镜像（不做单文件混排） |
+| 普通英文文章、博客、文档、X Article、X 推文 | `<slug>.en.md` + `<slug>.zh.md` | 英文基准稿与中文译稿分开存放，结构 1:1 镜像 |
 | 中文原文的 X Article / X 推文 | 仅 `<slug>.zh.md` | 保留原文归档（`review_status: "source-checked"`），不重翻、不造英文副本 |
 | 学术论文（arXiv / 会议长论文） | 仅 `<slug>.zh.md` | 默认走中文深度阐释路线，先读 [references/academic-paper.md](references/academic-paper.md)；用户明确要全文翻译时才走双文件 |
 

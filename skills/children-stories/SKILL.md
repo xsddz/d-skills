@@ -12,7 +12,7 @@ compatibility: Requires Python 3.9+ (stdlib only) and network access when fetchi
 挑一篇未做过的公版故事 → 抓并保存完整原文 → 忠实中文翻译 → 按年龄档位朗读改编 → 核对归档
 ```
 
-本技能纯粹负责内容生产与本地归档，不涉及网站部署或线上发布；脚本全部基于 Python 标准库，无需安装额外依赖。
+脚本全部基于 Python 标准库，无需安装额外依赖。
 
 ## 两种使用模式
 

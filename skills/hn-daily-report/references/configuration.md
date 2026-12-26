@@ -25,7 +25,7 @@
 
 ### 摘要方式怎么选
 
-- **`command`（默认）**：一条命令跑完全程，适合无人值守。任何能从 stdin 读 prompt、输出纯文本的命令都可以，如 `"claude -p"`、`"di ask --no-session"`、`"codex exec -"`。
+- **`command`（默认）**：一条命令跑完全程，适合无人值守。任何能从 stdin 读 prompt、输出纯文本的命令都可以，如 `"claude -p"`、`"codex exec -"`、`"gemini -p"`。
 - **`openai`**：同样一条命令跑完，直连接口、没有 CLI 冷启动，通常更快。本地无鉴权的兼容服务可把 `api_key_env` 设为 `""`。
 - **`agent`（备选）**：没有可用 AI 命令时使用。脚本抓取后停下，由交互中的 Agent 写摘要后续跑；不适合无人值守。也可以只在单次运行时用 `--summarizer agent` 临时切换。
 
@@ -37,7 +37,7 @@
 {
   "data_dir": "~/hn-daily",
   "summarizer": "command",
-  "command": "di ask --no-session"
+  "command": "claude -p"
 }
 ```
 
@@ -47,7 +47,7 @@
 {
   "data_dir": "~/hn-daily",
   "summarizer": "command",
-  "command": "ssh -T my-server di ask --no-session"
+  "command": "ssh -T my-server claude -p"
 }
 ```
 
